@@ -1,0 +1,3452 @@
+[
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 10.075,
+          "unitPrice": 1.0,
+          "discount": 0.0
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 10.08,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 10.08,
+      "lineDiscount": 0.0,
+      "documentDiscount": 10.08,
+      "beforeVat": 0.0,
+      "vat": 0.0,
+      "total": 0.0,
+      "withholdingTax": 0.0,
+      "amountDue": 0.0
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 67.177,
+          "unitPrice": 438820.21,
+          "discount": 34.19
+        },
+        {
+          "qty": 32.39,
+          "unitPrice": 5109338.32,
+          "discount": 36.23
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 25.97,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 194970093.43,
+      "lineDiscount": 70036300.89,
+      "documentDiscount": 25.97,
+      "beforeVat": 116760529.5,
+      "vat": 8173237.07,
+      "total": 124933766.57,
+      "withholdingTax": 3502815.89,
+      "amountDue": 121430950.68
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 14.143,
+          "unitPrice": 9789996.19,
+          "discount": 93.92
+        },
+        {
+          "qty": 99.426,
+          "unitPrice": 8203580.93,
+          "discount": 96.14
+        },
+        {
+          "qty": 4.278,
+          "unitPrice": 2904860.04,
+          "discount": 37.44
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 12.95,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 966536144.92,
+      "lineDiscount": 918859395.72,
+      "documentDiscount": 12.95,
+      "beforeVat": 47676736.25,
+      "vat": 4767673.63,
+      "total": 52444409.88,
+      "withholdingTax": 0.0,
+      "amountDue": 52444409.88
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 29.999,
+          "unitPrice": 6047986.72,
+          "discount": 77.83
+        },
+        {
+          "qty": 23.942,
+          "unitPrice": 8298755.48,
+          "discount": 61.93
+        },
+        {
+          "qty": 87.994,
+          "unitPrice": 3861723.39,
+          "discount": 39.26
+        },
+        {
+          "qty": 13.901,
+          "unitPrice": 450455.97,
+          "discount": 69.37
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 26.1,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 726192633.73,
+      "lineDiscount": 402010325.92,
+      "documentDiscount": 26.1,
+      "beforeVat": 324182281.71,
+      "vat": 0.0,
+      "total": 324182281.71,
+      "withholdingTax": 9725468.45,
+      "amountDue": 314456813.26
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 82.936,
+          "unitPrice": 4455407.52,
+          "discount": 80.16
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 87.96,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 369513678.08,
+      "lineDiscount": 296202164.35,
+      "documentDiscount": 87.96,
+      "beforeVat": 73311425.77,
+      "vat": 5131799.8,
+      "total": 78443225.57,
+      "withholdingTax": 0.0,
+      "amountDue": 78443225.57
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 43.458,
+          "unitPrice": 4885435.36,
+          "discount": 59.57
+        },
+        {
+          "qty": 50.793,
+          "unitPrice": 4009734.49,
+          "discount": 64.66
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 60.26,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 415977693.82,
+      "lineDiscount": 258164534.21,
+      "documentDiscount": 60.26,
+      "beforeVat": 143466453.95,
+      "vat": 14346645.4,
+      "total": 157813099.35,
+      "withholdingTax": 4303993.62,
+      "amountDue": 153509105.73
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 15.335,
+          "unitPrice": 5902118.14,
+          "discount": 41.24
+        },
+        {
+          "qty": 24.334,
+          "unitPrice": 467975.49,
+          "discount": 71.07
+        },
+        {
+          "qty": 9.859,
+          "unitPrice": 3086412.02,
+          "discount": 61.8
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 18.96,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 132325633.36,
+      "lineDiscount": 64224236.02,
+      "documentDiscount": 18.96,
+      "beforeVat": 68101378.38,
+      "vat": 0.0,
+      "total": 68101378.38,
+      "withholdingTax": 0.0,
+      "amountDue": 68101378.38
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 80.1,
+          "unitPrice": 2563848.25,
+          "discount": 31.99
+        },
+        {
+          "qty": 16.854,
+          "unitPrice": 1286002.06,
+          "discount": 90.55
+        },
+        {
+          "qty": 26.261,
+          "unitPrice": 904094.37,
+          "discount": 27.47
+        },
+        {
+          "qty": 67.241,
+          "unitPrice": 9206110.27,
+          "discount": 40.29
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 14.65,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 869809006.47,
+      "lineDiscount": 341250530.33,
+      "documentDiscount": 14.65,
+      "beforeVat": 493979870.55,
+      "vat": 34578590.94,
+      "total": 528558461.49,
+      "withholdingTax": 14819396.12,
+      "amountDue": 513739065.37
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 97.106,
+          "unitPrice": 200328.43,
+          "discount": 40.74
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 60.78,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 19453092.52,
+      "lineDiscount": 7925189.89,
+      "documentDiscount": 60.78,
+      "beforeVat": 11527841.85,
+      "vat": 1152784.19,
+      "total": 12680626.04,
+      "withholdingTax": 0.0,
+      "amountDue": 12680626.04
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 52.674,
+          "unitPrice": 5676104.67,
+          "discount": 90.62
+        },
+        {
+          "qty": 29.243,
+          "unitPrice": 939711.83,
+          "discount": 53.93
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 93.4,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 326463130.43,
+      "lineDiscount": 285758479.35,
+      "documentDiscount": 93.4,
+      "beforeVat": 40704557.68,
+      "vat": 0.0,
+      "total": 40704557.68,
+      "withholdingTax": 1221136.73,
+      "amountDue": 39483420.95
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 70.746,
+          "unitPrice": 2014940.92,
+          "discount": 35.75
+        },
+        {
+          "qty": 59.987,
+          "unitPrice": 4721711.24,
+          "discount": 91.39
+        },
+        {
+          "qty": 17.375,
+          "unitPrice": 5390753.78,
+          "discount": 94.5
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 95.91,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 519454649.41,
+      "lineDiscount": 398328295.94,
+      "documentDiscount": 95.91,
+      "beforeVat": 121126257.56,
+      "vat": 8478838.03,
+      "total": 129605095.59,
+      "withholdingTax": 0.0,
+      "amountDue": 129605095.59
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 7.124,
+          "unitPrice": 9347512.14,
+          "discount": 68.87
+        },
+        {
+          "qty": 91.048,
+          "unitPrice": 1626486.79,
+          "discount": 10.06
+        },
+        {
+          "qty": 33.016,
+          "unitPrice": 377279.96,
+          "discount": 9.29
+        },
+        {
+          "qty": 92.78,
+          "unitPrice": 9842826.47,
+          "discount": 16.24
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 0.31,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1140353760.8,
+      "lineDiscount": 210223077.75,
+      "documentDiscount": 0.31,
+      "beforeVat": 845573347.95,
+      "vat": 84557334.79,
+      "total": 930130682.74,
+      "withholdingTax": 25367200.44,
+      "amountDue": 904763482.3
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 95.376,
+          "unitPrice": 7096604.15,
+          "discount": 10.78
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 46.55,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 676845717.41,
+      "lineDiscount": 72963968.34,
+      "documentDiscount": 46.55,
+      "beforeVat": 603881702.52,
+      "vat": 0.0,
+      "total": 603881702.52,
+      "withholdingTax": 0.0,
+      "amountDue": 603881702.52
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 25.967,
+          "unitPrice": 3987863.21,
+          "discount": 39.15
+        },
+        {
+          "qty": 94.38,
+          "unitPrice": 8727625.07,
+          "discount": 86.49
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 58.86,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 927266098.08,
+      "lineDiscount": 752970531.89,
+      "documentDiscount": 58.86,
+      "beforeVat": 162892997.5,
+      "vat": 11402509.83,
+      "total": 174295507.33,
+      "withholdingTax": 4886789.93,
+      "amountDue": 169408717.4
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 87.623,
+          "unitPrice": 8352311.3,
+          "discount": 47.47
+        },
+        {
+          "qty": 26.23,
+          "unitPrice": 3200474.95,
+          "discount": 37.93
+        },
+        {
+          "qty": 85.818,
+          "unitPrice": 6016036.54,
+          "discount": 56.01
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 99.63,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1332087254.77,
+      "lineDiscount": 668423809.66,
+      "documentDiscount": 99.63,
+      "beforeVat": 663663345.48,
+      "vat": 66366334.55,
+      "total": 730029680.03,
+      "withholdingTax": 0.0,
+      "amountDue": 730029680.03
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 42.869,
+          "unitPrice": 8797403.53,
+          "discount": 28.77
+        },
+        {
+          "qty": 63.388,
+          "unitPrice": 7541882.52,
+          "discount": 75.44
+        },
+        {
+          "qty": 68.721,
+          "unitPrice": 579836.26,
+          "discount": 8.39
+        },
+        {
+          "qty": 2.03,
+          "unitPrice": 3106870.45,
+          "discount": 89.5
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 80.81,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 901354615.74,
+      "lineDiscount": 478141993.13,
+      "documentDiscount": 80.81,
+      "beforeVat": 423212541.8,
+      "vat": 0.0,
+      "total": 423212541.8,
+      "withholdingTax": 12696376.25,
+      "amountDue": 410516165.55
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 72.455,
+          "unitPrice": 6070442.68,
+          "discount": 44.95
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 10.87,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 439833924.38,
+      "lineDiscount": 197705349.01,
+      "documentDiscount": 10.87,
+      "beforeVat": 242128564.5,
+      "vat": 16948999.52,
+      "total": 259077564.02,
+      "withholdingTax": 0.0,
+      "amountDue": 259077564.02
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 19.231,
+          "unitPrice": 9239232.93,
+          "discount": 92.66
+        },
+        {
+          "qty": 30.688,
+          "unitPrice": 5911954.12,
+          "discount": 99.55
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 48.65,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 359105736.51,
+      "lineDiscount": 345247630.16,
+      "documentDiscount": 48.65,
+      "beforeVat": 12598234.27,
+      "vat": 1259823.43,
+      "total": 13858057.7,
+      "withholdingTax": 377947.03,
+      "amountDue": 13480110.67
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 10.642,
+          "unitPrice": 8159118.12,
+          "discount": 91.13
+        },
+        {
+          "qty": 34.264,
+          "unitPrice": 4365627.12,
+          "discount": 46.06
+        },
+        {
+          "qty": 60.027,
+          "unitPrice": 2290723.8,
+          "discount": 11.04
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 94.2,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 373918460.21,
+      "lineDiscount": 163206475.87,
+      "documentDiscount": 94.2,
+      "beforeVat": 210711890.14,
+      "vat": 0.0,
+      "total": 210711890.14,
+      "withholdingTax": 0.0,
+      "amountDue": 210711890.14
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 81.048,
+          "unitPrice": 2705484.68,
+          "discount": 99.7
+        },
+        {
+          "qty": 28.473,
+          "unitPrice": 4288165.61,
+          "discount": 26.77
+        },
+        {
+          "qty": 99.507,
+          "unitPrice": 778098.73,
+          "discount": 53.06
+        },
+        {
+          "qty": 65.351,
+          "unitPrice": 5418003.68,
+          "discount": 43.54
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 13.32,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 772869290.57,
+      "lineDiscount": 446546960.42,
+      "documentDiscount": 13.32,
+      "beforeVat": 304974127.88,
+      "vat": 21348188.95,
+      "total": 326322316.83,
+      "withholdingTax": 9149223.84,
+      "amountDue": 317173092.99
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 38.757,
+          "unitPrice": 7434115.78,
+          "discount": 68.86
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 51.65,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 288124025.29,
+      "lineDiscount": 198402203.81,
+      "documentDiscount": 51.65,
+      "beforeVat": 89721769.83,
+      "vat": 8972176.98,
+      "total": 98693946.81,
+      "withholdingTax": 0.0,
+      "amountDue": 98693946.81
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 30.381,
+          "unitPrice": 3697172.16,
+          "discount": 65.58
+        },
+        {
+          "qty": 6.717,
+          "unitPrice": 415062.52,
+          "discount": 36.08
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 89.69,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 115111762.34,
+      "lineDiscount": 74667841.13,
+      "documentDiscount": 89.69,
+      "beforeVat": 40443831.52,
+      "vat": 0.0,
+      "total": 40443831.52,
+      "withholdingTax": 1213314.95,
+      "amountDue": 39230516.57
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 16.275,
+          "unitPrice": 9191761.64,
+          "discount": 40.2
+        },
+        {
+          "qty": 43.411,
+          "unitPrice": 2572336.23,
+          "discount": 17.04
+        },
+        {
+          "qty": 34.181,
+          "unitPrice": 6491971.77,
+          "discount": 58.32
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 1.88,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 483165695.84,
+      "lineDiscount": 208579031.35,
+      "documentDiscount": 1.88,
+      "beforeVat": 274586662.61,
+      "vat": 19221066.38,
+      "total": 293807728.99,
+      "withholdingTax": 0.0,
+      "amountDue": 293807728.99
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 48.367,
+          "unitPrice": 5500691.01,
+          "discount": 51.99
+        },
+        {
+          "qty": 79.551,
+          "unitPrice": 2568952.85,
+          "discount": 49.13
+        },
+        {
+          "qty": 96.882,
+          "unitPrice": 863970.67,
+          "discount": 25.0
+        },
+        {
+          "qty": 18.743,
+          "unitPrice": 446032.95,
+          "discount": 90.54
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 40.6,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 562477892.28,
+      "lineDiscount": 267218763.9,
+      "documentDiscount": 40.6,
+      "beforeVat": 268417352.53,
+      "vat": 26841735.25,
+      "total": 295259087.78,
+      "withholdingTax": 8052520.58,
+      "amountDue": 287206567.2
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 88.653,
+          "unitPrice": 8593335.87,
+          "discount": 32.77
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 93.25,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 761825004.88,
+      "lineDiscount": 249650054.1,
+      "documentDiscount": 93.25,
+      "beforeVat": 512174857.53,
+      "vat": 0.0,
+      "total": 512174857.53,
+      "withholdingTax": 0.0,
+      "amountDue": 512174857.53
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 3.163,
+          "unitPrice": 6927767.19,
+          "discount": 68.93
+        },
+        {
+          "qty": 72.965,
+          "unitPrice": 102704.82,
+          "discount": 42.24
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 47.32,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 29406384.81,
+      "lineDiscount": 18269710.57,
+      "documentDiscount": 47.32,
+      "beforeVat": 10408062.54,
+      "vat": 728564.38,
+      "total": 11136626.92,
+      "withholdingTax": 312241.88,
+      "amountDue": 10824385.04
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 88.309,
+          "unitPrice": 2619273.05,
+          "discount": 87.28
+        },
+        {
+          "qty": 28.872,
+          "unitPrice": 2208715.61,
+          "discount": 82.73
+        },
+        {
+          "qty": 75.14,
+          "unitPrice": 2689196.48,
+          "discount": 57.07
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 47.37,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 497141644.37,
+      "lineDiscount": 369959484.39,
+      "documentDiscount": 47.37,
+      "beforeVat": 127182112.61,
+      "vat": 12718211.26,
+      "total": 139900323.87,
+      "withholdingTax": 0.0,
+      "amountDue": 139900323.87
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 63.618,
+          "unitPrice": 4415854.57,
+          "discount": 90.31
+        },
+        {
+          "qty": 30.704,
+          "unitPrice": 3003529.31,
+          "discount": 75.15
+        },
+        {
+          "qty": 33.806,
+          "unitPrice": 2447087.93,
+          "discount": 63.58
+        },
+        {
+          "qty": 55.169,
+          "unitPrice": 9970653.13,
+          "discount": 82.67
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 47.45,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1005945417.05,
+      "lineDiscount": 830350549.58,
+      "documentDiscount": 47.45,
+      "beforeVat": 175594820.02,
+      "vat": 0.0,
+      "total": 175594820.02,
+      "withholdingTax": 5267844.6,
+      "amountDue": 170326975.42
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 73.093,
+          "unitPrice": 1477269.82,
+          "discount": 47.58
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 76.8,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 107978082.95,
+      "lineDiscount": 51375971.87,
+      "documentDiscount": 76.8,
+      "beforeVat": 56602034.28,
+      "vat": 3962142.4,
+      "total": 60564176.68,
+      "withholdingTax": 0.0,
+      "amountDue": 60564176.68
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 80.089,
+          "unitPrice": 2084441.35,
+          "discount": 39.09
+        },
+        {
+          "qty": 44.589,
+          "unitPrice": 7604657.05,
+          "discount": 48.22
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 75.09,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 506024876.48,
+      "lineDiscount": 228763498.27,
+      "documentDiscount": 75.09,
+      "beforeVat": 252055730.11,
+      "vat": 25205573.01,
+      "total": 277261303.12,
+      "withholdingTax": 7561671.9,
+      "amountDue": 269699631.22
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 83.325,
+          "unitPrice": 2857261.75,
+          "discount": 18.03
+        },
+        {
+          "qty": 57.827,
+          "unitPrice": 6281312.57,
+          "discount": 47.74
+        },
+        {
+          "qty": 31.141,
+          "unitPrice": 4668310.41,
+          "discount": 1.41
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 3.46,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 746686651.79,
+      "lineDiscount": 218381609.46,
+      "documentDiscount": 3.46,
+      "beforeVat": 528305038.87,
+      "vat": 0.0,
+      "total": 528305038.87,
+      "withholdingTax": 0.0,
+      "amountDue": 528305038.87
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 91.768,
+          "unitPrice": 1716325.75,
+          "discount": 25.46
+        },
+        {
+          "qty": 45.097,
+          "unitPrice": 2359973.39,
+          "discount": 82.42
+        },
+        {
+          "qty": 6.032,
+          "unitPrice": 1567159.79,
+          "discount": 73.52
+        },
+        {
+          "qty": 51.559,
+          "unitPrice": 8392353.88,
+          "discount": 48.37
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 53.62,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 706085982.95,
+      "lineDiscount": 344065768.9,
+      "documentDiscount": 53.62,
+      "beforeVat": 338336598.53,
+      "vat": 23683561.9,
+      "total": 362020160.43,
+      "withholdingTax": 10150097.96,
+      "amountDue": 351870062.47
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 87.387,
+          "unitPrice": 3416645.93,
+          "discount": 57.75
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 52.25,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 298570437.88,
+      "lineDiscount": 172424427.88,
+      "documentDiscount": 52.25,
+      "beforeVat": 126145957.75,
+      "vat": 12614595.78,
+      "total": 138760553.53,
+      "withholdingTax": 0.0,
+      "amountDue": 138760553.53
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 83.479,
+          "unitPrice": 7409105.85,
+          "discount": 60.54
+        },
+        {
+          "qty": 81.433,
+          "unitPrice": 3946801.42,
+          "discount": 15.7
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 57.1,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 939904627.28,
+      "lineDiscount": 424902555.15,
+      "documentDiscount": 57.1,
+      "beforeVat": 515002015.03,
+      "vat": 0.0,
+      "total": 515002015.03,
+      "withholdingTax": 15450060.45,
+      "amountDue": 499551954.58
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 22.418,
+          "unitPrice": 4633219.69,
+          "discount": 1.85
+        },
+        {
+          "qty": 85.97,
+          "unitPrice": 6517311.2,
+          "discount": 47.92
+        },
+        {
+          "qty": 62.627,
+          "unitPrice": 7415331.61,
+          "discount": 1.59
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 9.31,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1128560735.61,
+      "lineDiscount": 277798031.13,
+      "documentDiscount": 9.31,
+      "beforeVat": 850762695.17,
+      "vat": 59553388.66,
+      "total": 910316083.83,
+      "withholdingTax": 0.0,
+      "amountDue": 910316083.83
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 65.558,
+          "unitPrice": 340241.87,
+          "discount": 3.68
+        },
+        {
+          "qty": 32.427,
+          "unitPrice": 9435218.51,
+          "discount": 21.12
+        },
+        {
+          "qty": 89.369,
+          "unitPrice": 8325388.63,
+          "discount": 63.8
+        },
+        {
+          "qty": 74.702,
+          "unitPrice": 596258.27,
+          "discount": 97.71
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 88.0,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1116834748.89,
+      "lineDiscount": 583652594.18,
+      "documentDiscount": 88.0,
+      "beforeVat": 484710969.74,
+      "vat": 48471096.97,
+      "total": 533182066.71,
+      "withholdingTax": 14541329.09,
+      "amountDue": 518640737.62
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 34.58,
+          "unitPrice": 6686113.34,
+          "discount": 35.19
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 45.14,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 231205799.3,
+      "lineDiscount": 81361320.77,
+      "documentDiscount": 45.14,
+      "beforeVat": 149844433.39,
+      "vat": 0.0,
+      "total": 149844433.39,
+      "withholdingTax": 0.0,
+      "amountDue": 149844433.39
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 89.005,
+          "unitPrice": 9855413.98,
+          "discount": 56.44
+        },
+        {
+          "qty": 1.425,
+          "unitPrice": 667733.64,
+          "discount": 48.4
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 29.85,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 878132641.73,
+      "lineDiscount": 495541560.75,
+      "documentDiscount": 29.85,
+      "beforeVat": 357561730.03,
+      "vat": 25029321.1,
+      "total": 382591051.13,
+      "withholdingTax": 10726851.9,
+      "amountDue": 371864199.23
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 8.123,
+          "unitPrice": 9549594.81,
+          "discount": 81.47
+        },
+        {
+          "qty": 44.876,
+          "unitPrice": 5585430.6,
+          "discount": 37.07
+        },
+        {
+          "qty": 17.048,
+          "unitPrice": 3454775.8,
+          "discount": 86.91
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 95.4,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 387120160.09,
+      "lineDiscount": 207301400.26,
+      "documentDiscount": 95.4,
+      "beforeVat": 179818664.43,
+      "vat": 17981866.44,
+      "total": 197800530.87,
+      "withholdingTax": 0.0,
+      "amountDue": 197800530.87
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 71.805,
+          "unitPrice": 1186843.43,
+          "discount": 24.54
+        },
+        {
+          "qty": 40.888,
+          "unitPrice": 1329960.13,
+          "discount": 92.6
+        },
+        {
+          "qty": 46.979,
+          "unitPrice": 2923133.94,
+          "discount": 18.95
+        },
+        {
+          "qty": 90.447,
+          "unitPrice": 6487829.72,
+          "discount": 41.65
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 73.04,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 863731346.34,
+      "lineDiscount": 341696070.47,
+      "documentDiscount": 73.04,
+      "beforeVat": 522035202.83,
+      "vat": 0.0,
+      "total": 522035202.83,
+      "withholdingTax": 15661056.08,
+      "amountDue": 506374146.75
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 76.553,
+          "unitPrice": 5044766.96,
+          "discount": 14.92
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 81.16,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 386192045.09,
+      "lineDiscount": 57619853.13,
+      "documentDiscount": 81.16,
+      "beforeVat": 328572110.8,
+      "vat": 23000047.76,
+      "total": 351572158.56,
+      "withholdingTax": 0.0,
+      "amountDue": 351572158.56
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 76.526,
+          "unitPrice": 9059888.17,
+          "discount": 0.51
+        },
+        {
+          "qty": 78.554,
+          "unitPrice": 6932279.7,
+          "discount": 46.11
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 37.29,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1237875301.65,
+      "lineDiscount": 254631748.63,
+      "documentDiscount": 37.29,
+      "beforeVat": 893857741.57,
+      "vat": 89385774.16,
+      "total": 983243515.73,
+      "withholdingTax": 26815732.25,
+      "amountDue": 956427783.48
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 79.457,
+          "unitPrice": 7370523.5,
+          "discount": 65.88
+        },
+        {
+          "qty": 30.417,
+          "unitPrice": 3004543.71,
+          "discount": 70.13
+        },
+        {
+          "qty": 46.472,
+          "unitPrice": 1887669.8,
+          "discount": 99.2
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 56.33,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 764752682.72,
+      "lineDiscount": 536932675.78,
+      "documentDiscount": 56.33,
+      "beforeVat": 227819950.61,
+      "vat": 0.0,
+      "total": 227819950.61,
+      "withholdingTax": 0.0,
+      "amountDue": 227819950.61
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 27.111,
+          "unitPrice": 1738819.65,
+          "discount": 16.1
+        },
+        {
+          "qty": 90.908,
+          "unitPrice": 7579599.51,
+          "discount": 10.2
+        },
+        {
+          "qty": 86.907,
+          "unitPrice": 8940614.73,
+          "discount": 61.25
+        },
+        {
+          "qty": 37.296,
+          "unitPrice": 5434887.28,
+          "discount": 8.41
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 91.38,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1715888932.12,
+      "lineDiscount": 570833199.47,
+      "documentDiscount": 91.38,
+      "beforeVat": 1070145459.13,
+      "vat": 74910182.14,
+      "total": 1145055641.27,
+      "withholdingTax": 32104363.77,
+      "amountDue": 1112951277.5
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 99.871,
+          "unitPrice": 3295614.62,
+          "discount": 54.72
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 93.33,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 329136327.71,
+      "lineDiscount": 180103398.52,
+      "documentDiscount": 93.33,
+      "beforeVat": 149032835.86,
+      "vat": 14903283.59,
+      "total": 163936119.45,
+      "withholdingTax": 0.0,
+      "amountDue": 163936119.45
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 9.078,
+          "unitPrice": 7558615.55,
+          "discount": 66.16
+        },
+        {
+          "qty": 52.11,
+          "unitPrice": 2806681.79,
+          "discount": 20.96
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 61.73,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 214873300.04,
+      "lineDiscount": 76052378.29,
+      "documentDiscount": 61.73,
+      "beforeVat": 138820860.02,
+      "vat": 0.0,
+      "total": 138820860.02,
+      "withholdingTax": 4164625.8,
+      "amountDue": 134656234.22
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 21.536,
+          "unitPrice": 9435225.24,
+          "discount": 18.19
+        },
+        {
+          "qty": 55.315,
+          "unitPrice": 4059681.25,
+          "discount": 1.07
+        },
+        {
+          "qty": 3.623,
+          "unitPrice": 9798783.02,
+          "discount": 80.76
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 43.58,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 463259269.99,
+      "lineDiscount": 68034942.06,
+      "documentDiscount": 43.58,
+      "beforeVat": 395224284.35,
+      "vat": 27665699.9,
+      "total": 422889984.25,
+      "withholdingTax": 0.0,
+      "amountDue": 422889984.25
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 10.992,
+          "unitPrice": 3908825.32,
+          "discount": 57.2
+        },
+        {
+          "qty": 8.084,
+          "unitPrice": 7013549.74,
+          "discount": 39.75
+        },
+        {
+          "qty": 2.996,
+          "unitPrice": 8682987.64,
+          "discount": 36.11
+        },
+        {
+          "qty": 0.841,
+          "unitPrice": 243885.59,
+          "discount": 31.93
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 94.26,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 125882682.77,
+      "lineDiscount": 56572942.44,
+      "documentDiscount": 94.26,
+      "beforeVat": 63008769.15,
+      "vat": 6300876.92,
+      "total": 69309646.07,
+      "withholdingTax": 1890263.07,
+      "amountDue": 67419383.0
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 86.577,
+          "unitPrice": 1936105.91,
+          "discount": 24.69
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 21.7,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 167622241.37,
+      "lineDiscount": 41385931.39,
+      "documentDiscount": 21.7,
+      "beforeVat": 126236288.28,
+      "vat": 0.0,
+      "total": 126236288.28,
+      "withholdingTax": 0.0,
+      "amountDue": 126236288.28
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 56.649,
+          "unitPrice": 8136993.64,
+          "discount": 16.39
+        },
+        {
+          "qty": 96.174,
+          "unitPrice": 1598668.45,
+          "discount": 72.58
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 79.28,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 614702892.22,
+      "lineDiscount": 187142119.81,
+      "documentDiscount": 79.28,
+      "beforeVat": 399589432.83,
+      "vat": 27971260.3,
+      "total": 427560693.13,
+      "withholdingTax": 11987682.98,
+      "amountDue": 415573010.15
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 76.734,
+          "unitPrice": 2839758.5,
+          "discount": 8.15
+        },
+        {
+          "qty": 13.526,
+          "unitPrice": 6331063.16,
+          "discount": 95.62
+        },
+        {
+          "qty": 89.35,
+          "unitPrice": 637921.03,
+          "discount": 87.71
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 28.69,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 360538233.07,
+      "lineDiscount": 149635694.02,
+      "documentDiscount": 28.69,
+      "beforeVat": 210902510.36,
+      "vat": 21090251.04,
+      "total": 231992761.4,
+      "withholdingTax": 0.0,
+      "amountDue": 231992761.4
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 7.715,
+          "unitPrice": 8300074.13,
+          "discount": 86.79
+        },
+        {
+          "qty": 78.838,
+          "unitPrice": 213181.63,
+          "discount": 47.31
+        },
+        {
+          "qty": 96.867,
+          "unitPrice": 4480086.36,
+          "discount": 95.67
+        },
+        {
+          "qty": 85.568,
+          "unitPrice": 3942105.43,
+          "discount": 41.62
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 72.17,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 852132488.12,
+      "lineDiscount": 619100641.22,
+      "documentDiscount": 72.17,
+      "beforeVat": 233031774.73,
+      "vat": 0.0,
+      "total": 233031774.73,
+      "withholdingTax": 6990953.24,
+      "amountDue": 226040821.49
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 53.79,
+          "unitPrice": 8948638.58,
+          "discount": 0.55
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 97.84,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 481347269.22,
+      "lineDiscount": 2647409.98,
+      "documentDiscount": 97.84,
+      "beforeVat": 478699761.4,
+      "vat": 33508983.3,
+      "total": 512208744.7,
+      "withholdingTax": 0.0,
+      "amountDue": 512208744.7
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 10.08,
+          "unitPrice": 8395124.1,
+          "discount": 33.99
+        },
+        {
+          "qty": 19.255,
+          "unitPrice": 2298904.12,
+          "discount": 53.76
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 75.39,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 128888249.76,
+      "lineDiscount": 52560385.44,
+      "documentDiscount": 75.39,
+      "beforeVat": 69388899.03,
+      "vat": 6938889.9,
+      "total": 76327788.93,
+      "withholdingTax": 2081666.97,
+      "amountDue": 74246121.96
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 20.07,
+          "unitPrice": 7588695.37,
+          "discount": 82.41
+        },
+        {
+          "qty": 64.437,
+          "unitPrice": 7326121.73,
+          "discount": 7.06
+        },
+        {
+          "qty": 82.366,
+          "unitPrice": 5667994.6,
+          "discount": 7.07
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 54.76,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1091228465.22,
+      "lineDiscount": 191849319.62,
+      "documentDiscount": 54.76,
+      "beforeVat": 899379090.84,
+      "vat": 0.0,
+      "total": 899379090.84,
+      "withholdingTax": 0.0,
+      "amountDue": 899379090.84
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 29.061,
+          "unitPrice": 522227.69,
+          "discount": 79.28
+        },
+        {
+          "qty": 40.073,
+          "unitPrice": 8179204.38,
+          "discount": 41.53
+        },
+        {
+          "qty": 91.408,
+          "unitPrice": 1253314.04,
+          "discount": 21.46
+        },
+        {
+          "qty": 31.935,
+          "unitPrice": 1080595.51,
+          "discount": 46.7
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 22.0,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 492013463.4,
+      "lineDiscount": 188853630.45,
+      "documentDiscount": 22.0,
+      "beforeVat": 283326926.12,
+      "vat": 19832884.83,
+      "total": 303159810.95,
+      "withholdingTax": 8499807.78,
+      "amountDue": 294660003.17
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 28.175,
+          "unitPrice": 9436735.45,
+          "discount": 92.19
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 8.37,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 265880021.3,
+      "lineDiscount": 245114791.64,
+      "documentDiscount": 8.37,
+      "beforeVat": 20765221.29,
+      "vat": 2076522.13,
+      "total": 22841743.42,
+      "withholdingTax": 0.0,
+      "amountDue": 22841743.42
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 70.78,
+          "unitPrice": 7049566.4,
+          "discount": 75.37
+        },
+        {
+          "qty": 1.979,
+          "unitPrice": 5515586.24,
+          "discount": 74.79
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 35.25,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 509883654.96,
+      "lineDiscount": 384236001.74,
+      "documentDiscount": 35.25,
+      "beforeVat": 125647617.97,
+      "vat": 0.0,
+      "total": 125647617.97,
+      "withholdingTax": 3769428.54,
+      "amountDue": 121878189.43
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 22.055,
+          "unitPrice": 7511689.32,
+          "discount": 59.67
+        },
+        {
+          "qty": 21.417,
+          "unitPrice": 7824733.78,
+          "discount": 26.49
+        },
+        {
+          "qty": 4.159,
+          "unitPrice": 323945.03,
+          "discount": 11.19
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 55.7,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 334599918.7,
+      "lineDiscount": 143398791.67,
+      "documentDiscount": 55.7,
+      "beforeVat": 191201071.33,
+      "vat": 13384074.99,
+      "total": 204585146.32,
+      "withholdingTax": 0.0,
+      "amountDue": 204585146.32
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 31.736,
+          "unitPrice": 9041967.64,
+          "discount": 73.44
+        },
+        {
+          "qty": 9.569,
+          "unitPrice": 9293532.36,
+          "discount": 80.62
+        },
+        {
+          "qty": 49.786,
+          "unitPrice": 7158476.74,
+          "discount": 66.05
+        },
+        {
+          "qty": 48.912,
+          "unitPrice": 4140286.1,
+          "discount": 45.59
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 66.56,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 934787292.87,
+      "lineDiscount": 610156641.09,
+      "documentDiscount": 66.56,
+      "beforeVat": 295118713.84,
+      "vat": 29511871.38,
+      "total": 324630585.22,
+      "withholdingTax": 8853561.42,
+      "amountDue": 315777023.8
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 12.388,
+          "unitPrice": 6165043.51,
+          "discount": 84.36
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 7.08,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 76372559.0,
+      "lineDiscount": 64427890.77,
+      "documentDiscount": 7.08,
+      "beforeVat": 11944661.15,
+      "vat": 0.0,
+      "total": 11944661.15,
+      "withholdingTax": 0.0,
+      "amountDue": 11944661.15
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 72.02,
+          "unitPrice": 7982955.5,
+          "discount": 95.88
+        },
+        {
+          "qty": 1.144,
+          "unitPrice": 4864667.15,
+          "discount": 50.31
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 43.29,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 580497634.33,
+      "lineDiscount": 554045079.63,
+      "documentDiscount": 43.29,
+      "beforeVat": 24721973.28,
+      "vat": 1730538.13,
+      "total": 26452511.41,
+      "withholdingTax": 741659.2,
+      "amountDue": 25710852.21
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 51.447,
+          "unitPrice": 9575631.75,
+          "discount": 92.3
+        },
+        {
+          "qty": 60.793,
+          "unitPrice": 9276419.67,
+          "discount": 74.35
+        },
+        {
+          "qty": 37.801,
+          "unitPrice": 1604028.97,
+          "discount": 35.74
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 70.03,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1117212806.73,
+      "lineDiscount": 895665409.39,
+      "documentDiscount": 70.03,
+      "beforeVat": 221547327.31,
+      "vat": 22154732.73,
+      "total": 243702060.04,
+      "withholdingTax": 0.0,
+      "amountDue": 243702060.04
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 61.981,
+          "unitPrice": 2375105.87,
+          "discount": 44.69
+        },
+        {
+          "qty": 14.868,
+          "unitPrice": 6549987.13,
+          "discount": 63.25
+        },
+        {
+          "qty": 32.538,
+          "unitPrice": 6136358.49,
+          "discount": 88.92
+        },
+        {
+          "qty": 30.015,
+          "unitPrice": 7019833.66,
+          "discount": 44.12
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 98.99,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 654961785.43,
+      "lineDiscount": 397887880.31,
+      "documentDiscount": 98.99,
+      "beforeVat": 257073806.13,
+      "vat": 0.0,
+      "total": 257073806.13,
+      "withholdingTax": 7712214.18,
+      "amountDue": 249361591.95
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 78.977,
+          "unitPrice": 2237102.46,
+          "discount": 52.36
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 18.91,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 176679640.98,
+      "lineDiscount": 92509460.02,
+      "documentDiscount": 18.91,
+      "beforeVat": 84170162.05,
+      "vat": 5891911.34,
+      "total": 90062073.39,
+      "withholdingTax": 0.0,
+      "amountDue": 90062073.39
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 13.247,
+          "unitPrice": 8554785.19,
+          "discount": 19.56
+        },
+        {
+          "qty": 71.124,
+          "unitPrice": 8749834.26,
+          "discount": 84.29
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 6.34,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 735648451.32,
+      "lineDiscount": 546722652.15,
+      "documentDiscount": 6.34,
+      "beforeVat": 171750720.75,
+      "vat": 17175072.08,
+      "total": 188925792.83,
+      "withholdingTax": 5152521.62,
+      "amountDue": 183773271.21
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 38.805,
+          "unitPrice": 1323814.57,
+          "discount": 18.08
+        },
+        {
+          "qty": 16.866,
+          "unitPrice": 6911550.82,
+          "discount": 64.58
+        },
+        {
+          "qty": 62.984,
+          "unitPrice": 5191372.41,
+          "discount": 67.42
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 47.5,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 494914240.39,
+      "lineDiscount": 305014320.66,
+      "documentDiscount": 47.5,
+      "beforeVat": 189899872.23,
+      "vat": 0.0,
+      "total": 189899872.23,
+      "withholdingTax": 0.0,
+      "amountDue": 189899872.23
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 75.473,
+          "unitPrice": 6890309.35,
+          "discount": 91.88
+        },
+        {
+          "qty": 85.219,
+          "unitPrice": 5993161.13,
+          "discount": 50.45
+        },
+        {
+          "qty": 11.422,
+          "unitPrice": 9212976.51,
+          "discount": 86.57
+        },
+        {
+          "qty": 77.943,
+          "unitPrice": 5465100.58,
+          "discount": 1.59
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 73.14,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1561960468.12,
+      "lineDiscount": 833340593.4,
+      "documentDiscount": 73.14,
+      "beforeVat": 680953085.59,
+      "vat": 47666715.99,
+      "total": 728619801.58,
+      "withholdingTax": 20428592.57,
+      "amountDue": 708191209.01
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 7.794,
+          "unitPrice": 607664.72,
+          "discount": 77.27
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 44.94,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 4736138.83,
+      "lineDiscount": 3659614.47,
+      "documentDiscount": 44.94,
+      "beforeVat": 1076479.42,
+      "vat": 107647.94,
+      "total": 1184127.36,
+      "withholdingTax": 0.0,
+      "amountDue": 1184127.36
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 36.256,
+          "unitPrice": 3525105.31,
+          "discount": 11.21
+        },
+        {
+          "qty": 61.539,
+          "unitPrice": 7006475.97,
+          "discount": 44.24
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 47.58,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 558977742.84,
+      "lineDiscount": 205077359.59,
+      "documentDiscount": 47.58,
+      "beforeVat": 353900335.67,
+      "vat": 0.0,
+      "total": 353900335.67,
+      "withholdingTax": 10617010.07,
+      "amountDue": 343283325.6
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 64.408,
+          "unitPrice": 7590002.55,
+          "discount": 33.29
+        },
+        {
+          "qty": 96.801,
+          "unitPrice": 8057777.01,
+          "discount": 53.33
+        },
+        {
+          "qty": 29.15,
+          "unitPrice": 5871614.83,
+          "discount": 33.31
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 29.2,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1440015328.88,
+      "lineDiscount": 635727509.31,
+      "documentDiscount": 29.2,
+      "beforeVat": 804287790.37,
+      "vat": 56300145.33,
+      "total": 860587935.7,
+      "withholdingTax": 0.0,
+      "amountDue": 860587935.7
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 97.793,
+          "unitPrice": 2791736.31,
+          "discount": 12.04
+        },
+        {
+          "qty": 84.04,
+          "unitPrice": 6794581.85,
+          "discount": 79.05
+        },
+        {
+          "qty": 94.6,
+          "unitPrice": 5725205.6,
+          "discount": 51.56
+        },
+        {
+          "qty": 88.964,
+          "unitPrice": 9180882.82,
+          "discount": 3.82
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 21.48,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 2202401436.59,
+      "lineDiscount": 794711140.02,
+      "documentDiscount": 21.48,
+      "beforeVat": 1279718431.9,
+      "vat": 127971843.19,
+      "total": 1407690275.09,
+      "withholdingTax": 38391552.96,
+      "amountDue": 1369298722.13
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 48.51,
+          "unitPrice": 265456.66,
+          "discount": 84.43
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 88.57,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 12877302.58,
+      "lineDiscount": 10872306.57,
+      "documentDiscount": 88.57,
+      "beforeVat": 2004907.44,
+      "vat": 0.0,
+      "total": 2004907.44,
+      "withholdingTax": 0.0,
+      "amountDue": 2004907.44
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 25.77,
+          "unitPrice": 4187754.82,
+          "discount": 71.64
+        },
+        {
+          "qty": 69.998,
+          "unitPrice": 8668073.75,
+          "discount": 11.15
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 43.76,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 714666268.06,
+      "lineDiscount": 144965154.28,
+      "documentDiscount": 43.76,
+      "beforeVat": 532430906.56,
+      "vat": 37270163.46,
+      "total": 569701070.02,
+      "withholdingTax": 15972927.2,
+      "amountDue": 553728142.82
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 45.019,
+          "unitPrice": 9394068.67,
+          "discount": 12.74
+        },
+        {
+          "qty": 76.549,
+          "unitPrice": 9507925.18,
+          "discount": 59.13
+        },
+        {
+          "qty": 62.294,
+          "unitPrice": 671086.37,
+          "discount": 41.64
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 52.15,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1192538396.38,
+      "lineDiscount": 501647638.96,
+      "documentDiscount": 52.15,
+      "beforeVat": 690890705.27,
+      "vat": 69089070.53,
+      "total": 759979775.8,
+      "withholdingTax": 0.0,
+      "amountDue": 759979775.8
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 59.329,
+          "unitPrice": 3185347.74,
+          "discount": 81.64
+        },
+        {
+          "qty": 42.627,
+          "unitPrice": 9584604.66,
+          "discount": 37.98
+        },
+        {
+          "qty": 69.818,
+          "unitPrice": 870721.17,
+          "discount": 50.97
+        },
+        {
+          "qty": 86.601,
+          "unitPrice": 7428399.93,
+          "discount": 69.76
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 55.73,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1301645311.9,
+      "lineDiscount": 789214886.88,
+      "documentDiscount": 55.73,
+      "beforeVat": 512430369.29,
+      "vat": 0.0,
+      "total": 512430369.29,
+      "withholdingTax": 15372911.08,
+      "amountDue": 497057458.21
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 89.021,
+          "unitPrice": 6542840.66,
+          "discount": 39.96
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 52.97,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 582450218.39,
+      "lineDiscount": 232747107.27,
+      "documentDiscount": 52.97,
+      "beforeVat": 349703058.15,
+      "vat": 24479214.07,
+      "total": 374182272.22,
+      "withholdingTax": 0.0,
+      "amountDue": 374182272.22
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 25.414,
+          "unitPrice": 7508884.82,
+          "discount": 64.87
+        },
+        {
+          "qty": 39.793,
+          "unitPrice": 8135867.1,
+          "discount": 81.68
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 96.32,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 514581358.33,
+      "lineDiscount": 388231396.2,
+      "documentDiscount": 96.32,
+      "beforeVat": 114863514.37,
+      "vat": 11486351.44,
+      "total": 126349865.81,
+      "withholdingTax": 3445905.43,
+      "amountDue": 122903960.38
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 81.777,
+          "unitPrice": 2021100.59,
+          "discount": 55.99
+        },
+        {
+          "qty": 75.212,
+          "unitPrice": 1953973.04,
+          "discount": 43.22
+        },
+        {
+          "qty": 36.334,
+          "unitPrice": 2476204.31,
+          "discount": 14.78
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 75.69,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 402212170.63,
+      "lineDiscount": 169354713.92,
+      "documentDiscount": 75.69,
+      "beforeVat": 232857381.02,
+      "vat": 0.0,
+      "total": 232857381.02,
+      "withholdingTax": 0.0,
+      "amountDue": 232857381.02
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 18.43,
+          "unitPrice": 5981289.93,
+          "discount": 59.22
+        },
+        {
+          "qty": 3.127,
+          "unitPrice": 8150263.23,
+          "discount": 34.47
+        },
+        {
+          "qty": 72.73,
+          "unitPrice": 5985107.4,
+          "discount": 80.79
+        },
+        {
+          "qty": 18.731,
+          "unitPrice": 6327568.37,
+          "discount": 87.74
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 38.38,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 689539590.87,
+      "lineDiscount": 529733509.1,
+      "documentDiscount": 38.38,
+      "beforeVat": 149351442.42,
+      "vat": 10454600.97,
+      "total": 159806043.39,
+      "withholdingTax": 4480543.27,
+      "amountDue": 155325500.12
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 27.431,
+          "unitPrice": 2871475.72,
+          "discount": 19.76
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 75.04,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 78767450.48,
+      "lineDiscount": 15564448.21,
+      "documentDiscount": 75.04,
+      "beforeVat": 63202927.23,
+      "vat": 6320292.72,
+      "total": 69523219.95,
+      "withholdingTax": 0.0,
+      "amountDue": 69523219.95
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 28.146,
+          "unitPrice": 2120591.85,
+          "discount": 46.47
+        },
+        {
+          "qty": 57.71,
+          "unitPrice": 2945596.18,
+          "discount": 44.0
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 96.95,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 229676533.76,
+      "lineDiscount": 102531923.45,
+      "documentDiscount": 96.95,
+      "beforeVat": 127144513.36,
+      "vat": 0.0,
+      "total": 127144513.36,
+      "withholdingTax": 3814335.4,
+      "amountDue": 123330177.96
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 9.333,
+          "unitPrice": 848081.1,
+          "discount": 54.43
+        },
+        {
+          "qty": 44.717,
+          "unitPrice": 4807380.17,
+          "discount": 26.83
+        },
+        {
+          "qty": 42.421,
+          "unitPrice": 8361540.28,
+          "discount": 59.5
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 56.16,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 577591660.19,
+      "lineDiscount": 273034512.22,
+      "documentDiscount": 56.16,
+      "beforeVat": 304557091.81,
+      "vat": 21318996.43,
+      "total": 325876088.24,
+      "withholdingTax": 0.0,
+      "amountDue": 325876088.24
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 16.64,
+          "unitPrice": 4111898.56,
+          "discount": 88.75
+        },
+        {
+          "qty": 54.675,
+          "unitPrice": 4641543.29,
+          "discount": 15.46
+        },
+        {
+          "qty": 89.514,
+          "unitPrice": 5283184.59,
+          "discount": 52.51
+        },
+        {
+          "qty": 96.189,
+          "unitPrice": 5851979.7,
+          "discount": 78.72
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 54.32,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1358013432.17,
+      "lineDiscount": 791399895.94,
+      "documentDiscount": 54.32,
+      "beforeVat": 515103165.37,
+      "vat": 51510316.54,
+      "total": 566613481.91,
+      "withholdingTax": 15453094.96,
+      "amountDue": 551160386.95
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 60.121,
+          "unitPrice": 8296959.99,
+          "discount": 34.74
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 9.74,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 498821531.56,
+      "lineDiscount": 173290600.06,
+      "documentDiscount": 9.74,
+      "beforeVat": 325530921.76,
+      "vat": 0.0,
+      "total": 325530921.76,
+      "withholdingTax": 0.0,
+      "amountDue": 325530921.76
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 14.432,
+          "unitPrice": 5823423.87,
+          "discount": 17.93
+        },
+        {
+          "qty": 69.171,
+          "unitPrice": 948446.2,
+          "discount": 28.42
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 67.94,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 149648625.39,
+      "lineDiscount": 33713960.1,
+      "documentDiscount": 67.94,
+      "beforeVat": 108350090.98,
+      "vat": 7584506.37,
+      "total": 115934597.35,
+      "withholdingTax": 3250502.73,
+      "amountDue": 112684094.62
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 25.207,
+          "unitPrice": 1317462.54,
+          "discount": 64.19
+        },
+        {
+          "qty": 45.488,
+          "unitPrice": 6383677.45,
+          "discount": 61.96
+        },
+        {
+          "qty": 76.574,
+          "unitPrice": 2963376.9,
+          "discount": 20.34
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 49.86,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 550507620.84,
+      "lineDiscount": 247391974.2,
+      "documentDiscount": 49.86,
+      "beforeVat": 303115596.78,
+      "vat": 30311559.68,
+      "total": 333427156.46,
+      "withholdingTax": 0.0,
+      "amountDue": 333427156.46
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 54.107,
+          "unitPrice": 3655579.97,
+          "discount": 94.91
+        },
+        {
+          "qty": 56.921,
+          "unitPrice": 7977240.54,
+          "discount": 81.79
+        },
+        {
+          "qty": 54.174,
+          "unitPrice": 5103077.78,
+          "discount": 74.13
+        },
+        {
+          "qty": 37.84,
+          "unitPrice": 5428669.21,
+          "discount": 3.26
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 17.2,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1133739952.78,
+      "lineDiscount": 770742904.12,
+      "documentDiscount": 17.2,
+      "beforeVat": 362997031.46,
+      "vat": 0.0,
+      "total": 362997031.46,
+      "withholdingTax": 10889910.94,
+      "amountDue": 352107120.52
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 31.393,
+          "unitPrice": 6768160.84,
+          "discount": 35.5
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 55.1,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 212472873.25,
+      "lineDiscount": 75427870.0,
+      "documentDiscount": 55.1,
+      "beforeVat": 137044948.15,
+      "vat": 9593146.37,
+      "total": 146638094.52,
+      "withholdingTax": 0.0,
+      "amountDue": 146638094.52
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 23.311,
+          "unitPrice": 3453008.76,
+          "discount": 82.64
+        },
+        {
+          "qty": 26.823,
+          "unitPrice": 5237761.91,
+          "discount": 78.61
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 98.12,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 220985574.91,
+      "lineDiscount": 176960631.85,
+      "documentDiscount": 98.12,
+      "beforeVat": 40022586.31,
+      "vat": 4002258.63,
+      "total": 44024844.94,
+      "withholdingTax": 1200677.59,
+      "amountDue": 42824167.35
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 86.186,
+          "unitPrice": 9719621.04,
+          "discount": 85.94
+        },
+        {
+          "qty": 27.044,
+          "unitPrice": 5539328.66,
+          "discount": 78.98
+        },
+        {
+          "qty": 83.251,
+          "unitPrice": 4637952.5,
+          "discount": 34.29
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 39.21,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1373615046.81,
+      "lineDiscount": 970630325.35,
+      "documentDiscount": 39.21,
+      "beforeVat": 402984682.25,
+      "vat": 0.0,
+      "total": 402984682.25,
+      "withholdingTax": 0.0,
+      "amountDue": 402984682.25
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 25.191,
+          "unitPrice": 3761568.95,
+          "discount": 91.63
+        },
+        {
+          "qty": 55.15,
+          "unitPrice": 642200.76,
+          "discount": 48.07
+        },
+        {
+          "qty": 46.258,
+          "unitPrice": 9278322.29,
+          "discount": 35.73
+        },
+        {
+          "qty": 37.256,
+          "unitPrice": 9711140.73,
+          "discount": 60.57
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 92.95,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 921169946.86,
+      "lineDiscount": 476344758.29,
+      "documentDiscount": 92.95,
+      "beforeVat": 415724388.43,
+      "vat": 29100707.19,
+      "total": 444825095.62,
+      "withholdingTax": 12471731.65,
+      "amountDue": 432353363.97
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 96.443,
+          "unitPrice": 2072051.42,
+          "discount": 97.23
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 92.88,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 199834855.1,
+      "lineDiscount": 194299429.61,
+      "documentDiscount": 92.88,
+      "beforeVat": 5535332.61,
+      "vat": 553533.26,
+      "total": 6088865.87,
+      "withholdingTax": 0.0,
+      "amountDue": 6088865.87
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 58.596,
+          "unitPrice": 7360322.0,
+          "discount": 86.67
+        },
+        {
+          "qty": 16.562,
+          "unitPrice": 4497205.87,
+          "discount": 6.59
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 97.28,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 505768151.53,
+      "lineDiscount": 378703491.86,
+      "documentDiscount": 97.28,
+      "beforeVat": 127064562.39,
+      "vat": 0.0,
+      "total": 127064562.39,
+      "withholdingTax": 3811936.87,
+      "amountDue": 123252625.52
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 77.83,
+          "unitPrice": 5470320.45,
+          "discount": 9.28
+        },
+        {
+          "qty": 8.95,
+          "unitPrice": 1439459.88,
+          "discount": 40.65
+        },
+        {
+          "qty": 72.073,
+          "unitPrice": 7963030.59,
+          "discount": 26.2
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 27.74,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1012557710.26,
+      "lineDiscount": 195113984.69,
+      "documentDiscount": 27.74,
+      "beforeVat": 817443697.83,
+      "vat": 57221058.85,
+      "total": 874664756.68,
+      "withholdingTax": 0.0,
+      "amountDue": 874664756.68
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 50.577,
+          "unitPrice": 4804687.05,
+          "discount": 72.29
+        },
+        {
+          "qty": 93.474,
+          "unitPrice": 6751514.98,
+          "discount": 97.27
+        },
+        {
+          "qty": 53.859,
+          "unitPrice": 2164036.83,
+          "discount": 49.98
+        },
+        {
+          "qty": 63.419,
+          "unitPrice": 5601166.67,
+          "discount": 1.83
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 94.65,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 1345871016.84,
+      "lineDiscount": 854285488.55,
+      "documentDiscount": 94.65,
+      "beforeVat": 446895848.76,
+      "vat": 44689584.88,
+      "total": 491585433.64,
+      "withholdingTax": 13406875.46,
+      "amountDue": 478178558.18
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 46.748,
+          "unitPrice": 5701219.11,
+          "discount": 53.56
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 51.57,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 266520590.95,
+      "lineDiscount": 142748428.51,
+      "documentDiscount": 51.57,
+      "beforeVat": 123772110.87,
+      "vat": 0.0,
+      "total": 123772110.87,
+      "withholdingTax": 0.0,
+      "amountDue": 123772110.87
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 2.65,
+          "unitPrice": 7049486.81,
+          "discount": 36.35
+        },
+        {
+          "qty": 77.953,
+          "unitPrice": 2750473.02,
+          "discount": 78.64
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 7.0,
+      "documentDiscount": 65.76,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 233088763.38,
+      "lineDiscount": 175400749.4,
+      "documentDiscount": 65.76,
+      "beforeVat": 53913970.3,
+      "vat": 3773977.92,
+      "total": 57687948.22,
+      "withholdingTax": 1617419.11,
+      "amountDue": 56070529.11
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 20.036,
+          "unitPrice": 3909438.03,
+          "discount": 77.74
+        },
+        {
+          "qty": 62.045,
+          "unitPrice": 9001817.82,
+          "discount": 55.29
+        },
+        {
+          "qty": 13.566,
+          "unitPrice": 5870379.7,
+          "discount": 24.54
+        }
+      ],
+      "priceMode": "EXCLUDE",
+      "vatRate": 10.0,
+      "documentDiscount": 87.27,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 0,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 716484858.02,
+      "lineDiscount": 389240897.75,
+      "documentDiscount": 87.27,
+      "beforeVat": 327243873.0,
+      "vat": 32724387.3,
+      "total": 359968260.3,
+      "withholdingTax": 0.0,
+      "amountDue": 359968260.3
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "qty": 26.222,
+          "unitPrice": 4799805.25,
+          "discount": 44.17
+        },
+        {
+          "qty": 20.638,
+          "unitPrice": 6423661.65,
+          "discount": 63.88
+        },
+        {
+          "qty": 61.951,
+          "unitPrice": 5501018.47,
+          "discount": 79.8
+        },
+        {
+          "qty": 8.586,
+          "unitPrice": 6458606.55,
+          "discount": 92.45
+        }
+      ],
+      "priceMode": "INCLUDE",
+      "vatRate": 0.0,
+      "documentDiscount": 95.95,
+      "documentType": "INVOICE",
+      "withholdingTaxRate": 3,
+      "calculationVersion": 3
+    },
+    "expected": {
+      "gross": 654679213.47,
+      "lineDiscount": 463499411.03,
+      "documentDiscount": 95.95,
+      "beforeVat": 191179706.49,
+      "vat": 0.0,
+      "total": 191179706.49,
+      "withholdingTax": 5735391.19,
+      "amountDue": 185444315.3
+    }
+  }
+]

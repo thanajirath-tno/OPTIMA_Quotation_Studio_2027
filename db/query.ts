@@ -1,0 +1,16 @@
+import type {Column,Table} from './schema';
+type Row=Record<string,any>;
+export type Predicate=((row:Row)=>boolean)&{lookup?:{key:string;value:unknown}};
+export const eq=(field:Column,value:unknown):Predicate=>Object.assign((row:Row)=>field.value(row)===value,{lookup:{key:field.key,value}});
+export const ne=(field:Column,value:unknown):Predicate=>row=>field.value(row)!==value;
+export const and=(...values:Array<Predicate|undefined>):Predicate=>Object.assign((row:Row)=>values.every(test=>!test||test(row)),{lookup:values.find(test=>test?.lookup)?.lookup});
+export const or=(...values:Array<Predicate|undefined>):Predicate=>row=>values.some(test=>test?.(row));
+export const inArray=(field:Column,values:unknown[]):Predicate=>{const set=new Set(values);return row=>set.has(field.value(row));};
+export const like=(field:Column,pattern:string):Predicate=>{const escaped=pattern.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/%/g,'.*').replace(/_/g,'.');const re=new RegExp('^'+escaped+'$','i');return row=>re.test(String(field.value(row)??''));};
+export const asc=(field:Column)=>({field,direction:1});
+export const desc=(field:Column)=>({field,direction:-1});
+export const increment=(field:Column<number>)=>(row:Row)=>field.value(row)+1;
+export const computed=<T>(value:(row:Row)=>T):Column<T>=>({key:'computed',value});
+export const payloadValue=(field:Column<string>,key:string)=>computed(row=>String(JSON.parse(field.value(row))[key]??'').trim());
+export const byteLength=(field:Column<string>)=>computed(row=>new TextEncoder().encode(field.value(row)).length);
+export const getTableColumns=<R extends Row>(table:Table<R>)=>Object.fromEntries(Object.entries(table).filter(([,value])=>value&&typeof value==='object'&&'value' in value)) as {[K in keyof R]:Column<R[K]>};

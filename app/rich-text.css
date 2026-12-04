@@ -1,0 +1,51 @@
+/* The same paragraph rhythm is used by the editor, screen preview and print. */
+.rich-content { min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5; }
+.rich-content.rich-formatted { white-space:normal; }
+/* Block elements provide their own separation; source formatting adds no text spacers. */
+.doc-items .rich-content.rich-formatted,.doc-program-title .rich-content.rich-formatted { white-space:normal; }
+.rich-content p { margin:0 0 .2em; font:inherit; color:inherit; white-space:pre-wrap; }
+.rich-content p:last-child { margin-bottom:0; }
+.rich-content ul,.rich-content ol { margin:0 0 .2em; padding-left:1.65em; white-space:normal; }
+.rich-content ul { list-style:disc outside; }
+.rich-content ol { list-style:decimal outside; }
+.rich-content li { display:list-item; padding-left:.1em; white-space:normal; }
+.rich-content li > p { white-space:pre-wrap; }
+.rich-content strong { font-weight:750; }
+.rich-content em { font-style:italic; }
+.rich-content u { text-decoration:underline; text-underline-offset:.12em; }
+.rich-editor { min-width:0; border:1px solid #dcd6e4; border-radius:8px; background:#fff; overflow:clip; font-size:14px; font-weight:400; color:#21183d; }
+.rich-editor:focus-within { border-color:#773079; box-shadow:0 0 0 2px #77307918; }
+.rich-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:6px 8px; border-bottom:1px solid #e5e0eb; background:#f8f6fa; }
+.rich-tool-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:2px; padding-right:5px; border-right:1px solid #e5e0eb; }
+.rich-tool-group:last-child { border-right:0; }
+.rich-toolbar button { display:inline-flex; align-items:center; justify-content:center; flex:none; width:30px; height:30px; min-height:30px; padding:0; border:1px solid transparent; border-radius:5px; background:transparent; color:#585260; cursor:pointer; }
+.rich-toolbar button:hover { background:#eee8f3; color:#773079; }
+.rich-toolbar button[aria-pressed=true] { background:#fbe8ef; color:#c51d54; border-color:#edbfd0; }
+.rich-toolbar button:disabled { opacity:.45; cursor:default; }
+.rich-toolbar button:focus-visible,.rich-toolbar select:focus-visible { outline:2px solid #773079; outline-offset:1px; }
+.rich-toolbar select { flex:0 1 auto; width:auto; max-width:155px; min-width:0; min-height:30px; height:30px; border:1px solid #dcd6e4; border-radius:5px; padding:2px 24px 2px 8px!important; font:inherit; font-size:12px; background-color:#fff; }
+.rich-editable,.rich-inactive { min-height:88px; padding:12px 14px; outline:none; cursor:text; }
+.rich-editable:empty:before { content:'\00a0'; }
+.rich-editable { max-height:420px; overflow-y:auto; }
+.rich-inactive { max-height:220px; overflow:auto; }
+.rich-edit-hint { display:block; margin-top:8px; color:#797080; font-size:11px; font-weight:400; user-select:none; pointer-events:none; }
+.rich-plain-entry { padding-bottom:8px; }
+.rich-activate-bar { padding:4px 8px; border-bottom:1px solid #e5e0eb; background:#f8f6fa; }
+.rich-activate-bar button { border:0; padding:4px 6px; background:transparent; color:#773079; font:inherit; font-size:12px; cursor:pointer; border-radius:4px; }
+.rich-activate-bar button:hover { background:#eee8f3; }
+.rich-plain-entry textarea { display:block; width:100%; min-height:82px; max-height:220px; border:0!important; border-radius:0!important; padding:12px 14px!important; box-shadow:none!important; font:inherit; resize:vertical; }
+.rich-plain-entry .rich-edit-hint { margin:0 14px; }
+.rich-loading { padding:14px; min-height:88px; color:#797080; }
+.rich-error { padding:6px 14px; font-size:12px; color:#ae1648; }
+.rich-editor[data-readonly] { background:#f7f6f9; }
+.rich-editor[data-readonly] .rich-toolbar { display:none; }
+.doc-items .doc-item-heading { color:#171123; font-size:10.75px; font-weight:750; }
+.doc-items .doc-item-details { display:block; margin-top:3px; color:#332b3b; }
+.doc-program-title .doc-program-heading { margin-top:2px; color:#171123; font-size:12px; font-weight:750; line-height:1.42; }
+.doc-notes > div > .rich-content { color:#292231; font-size:10px; font-weight:500; }
+.paper .rich-content p,.paginated-paper .rich-content p { font-size:inherit; font-weight:inherit; color:inherit; line-height:inherit; margin:0 0 .2em; white-space:pre-wrap; }
+.paper .rich-content p:last-child,.paginated-paper .rich-content p:last-child { margin-bottom:0; }
+.paper .rich-content strong,.paginated-paper .rich-content strong { display:inline; color:inherit; font-size:inherit; font-weight:800; margin:0; line-height:inherit; }
+.paper .rich-content em,.paper .rich-content u,.paginated-paper .rich-content em,.paginated-paper .rich-content u { display:inline; }
+.paper .rich-content li,.paginated-paper .rich-content li { break-inside:avoid; }
+@media print { .rich-toolbar,.rich-edit-hint { display:none!important; } .paper .rich-content,.paginated-paper .rich-content { overflow:visible; max-height:none; } }

@@ -1,0 +1,26 @@
+✔ Offered and Included contribute zero gross, discount, VAT and total across every calculation version and price basis (3.919249ms)
+✔ server preserves billable inputs under complimentary labels and rejects invalid types, labels and use outside Quotations (0.981928ms)
+✔ Pricing import never turns stored complimentary prices into billable calculator inputs (0.547319ms)
+✔ Invoice separate-scope import keeps complimentary descriptions as non-financial text and never carries Quotation-only labels (0.479656ms)
+✔ Version 3 matches 100 independent Python Decimal ROUND_HALF_UP references, including fractional quantities, both VAT modes and withholding (19.130398ms)
+✔ Historical rounding is retained while new integer-cent arithmetic fixes half-cent boundaries (0.772601ms)
+✔ Payment documents start with independent current dates; explicit empty due date overrides legacy quotation expiry (8.052281ms)
+✔ Receipt confirmation requires real payment metadata and rejects invalid or future payment dates (3.579294ms)
+✔ Invoice reverse unit prices preserve exact money and six-digit rates; Receipt precision remains unchanged (1.475916ms)
+✔ Source metadata search applies exact customer and document number before pagination and excludes cancelled records (0.595933ms)
+✔ Quotation reverse pricing derives six decimal percent while preserving the exact entered net money (3.458501ms)
+✔ Six-digit manual discount is calculated as an exact decimal, not rounded to two percentage digits (0.345233ms)
+✔ Net target remains authoritative even when rounded percent would change the result on eight-digit prices (0.308568ms)
+✔ Quotation validation rejects mismatched rates, over-full prices, extra decimals and use on invoice/receipt (1.417167ms)
+✔ Quotation to Pricing round-trip retains net targets, manual precision and VAT totals; edits invalidate stale imported targets (1.805626ms)
+✔ stacked unit and total prices use the existing per-line calculation for every version without changing totals (2.290391ms)
+✔ stacked prices retain exact net targets, fractional quantities and two-decimal comparison without duplicate prices (0.38881ms)
+✔ discount presentation validates strictly and remains optional for all existing documents (0.741674ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 195.346483

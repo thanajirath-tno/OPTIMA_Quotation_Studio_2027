@@ -1,0 +1,7 @@
+node_modules/
+.next/
+.optima-local/
+.sites-runtime/
+.env.local
+dist/
+.DS_Store
