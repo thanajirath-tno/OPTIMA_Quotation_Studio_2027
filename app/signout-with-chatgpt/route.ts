@@ -1,32 +1,38 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   LOCAL_EMAIL_COOKIE,
   LOCAL_SIGNED_OUT_COOKIE,
   safeRelativeReturnPath,
 } from "../chatgpt-auth";
+import {
+  revokeServerSessionByCookie,
+  SESSION_COOKIE_NAME,
+  sessionCookieOptions,
+} from "../../lib/auth-session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const returnTo = safeRelativeReturnPath(url.searchParams.get("return_to") ?? "/");
-  const isHttps =
-    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" ||
-    url.protocol === "https:";
-  const cookieBase = {
-    httpOnly: true,
-    sameSite: isHttps ? ("none" as const) : ("lax" as const),
-    secure: isHttps,
-    path: "/",
-  };
+  try {
+    const cookieStore = await cookies();
+    const rawCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (rawCookie) {
+      await revokeServerSessionByCookie(rawCookie);
+    }
+  } catch {
+    // Ignore errors while revoking already-missing sessions
+  }
+
+  const clearOpts = sessionCookieOptions(request, 0);
   const response = new NextResponse(null, {
     status: 302,
     headers: { Location: returnTo, "Cache-Control": "no-store" },
   });
-  response.cookies.set(LOCAL_SIGNED_OUT_COOKIE, "1", cookieBase);
-  response.cookies.set(LOCAL_EMAIL_COOKIE, "", {
-    ...cookieBase,
-    maxAge: 0,
-  });
+  response.cookies.set(SESSION_COOKIE_NAME, "", clearOpts);
+  response.cookies.set(LOCAL_SIGNED_OUT_COOKIE, "", clearOpts);
+  response.cookies.set(LOCAL_EMAIL_COOKIE, "", clearOpts);
   return response;
 }

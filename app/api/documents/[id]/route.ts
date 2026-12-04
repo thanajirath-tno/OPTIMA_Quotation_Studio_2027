@@ -1,18 +1,18 @@
 import {recordViewInBackground} from '../../../../lib/view-audit';
 import { storageHandler } from "../../../../db";
-import { getAllowedUser } from "../../../../lib/authorization";
+import { requireApiAdmin, requireApiUser } from "../../../../lib/authorization";
 import { and, eq, ne, payloadValue, increment } from "../../../../db/query";
 import { getDb } from "../../../../db";
 import { auditLogs, documents, documentRevisions } from "../../../../db/schema";
-import { isAdmin } from "../../../../lib/authorization";
 import { paymentGuardError } from "../../../../lib/payment-guard-errors";
 import { documentDisplayPayload } from "../../../../lib/document-validation";
 
 export const dynamic = "force-dynamic";
 
-async function handleGET(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+async function handleGET(request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
   try {
     const { id } = await context.params;
     const db = getDb();
@@ -32,10 +32,10 @@ async function handleGET(_request: Request, context: { params: Promise<{ id: str
   }
 }
 
-async function handleDELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (!await isAdmin(user)) return Response.json({ error: "เฉพาะ Admin เท่านั้นที่ยกเลิกเอกสารได้" }, { status: 403 });
+async function handleDELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiAdmin(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
   try {
     const { id } = await context.params;
     const db = getDb();
@@ -62,10 +62,10 @@ async function handleDELETE(_request: Request, context: { params: Promise<{ id: 
   }
 }
 
-async function handlePATCH(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (!await isAdmin(user)) return Response.json({ error: "เฉพาะ Admin เท่านั้นที่กู้คืนเอกสารได้" }, { status: 403 });
+async function handlePATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiAdmin(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
   try {
     const { id } = await context.params;
     const db = getDb();

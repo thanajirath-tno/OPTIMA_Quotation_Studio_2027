@@ -11,7 +11,7 @@ const bundled = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
-      export { getChatGPTUser } from './app/chatgpt-auth';
+      export { getChatGPTUser, getSessionAuthResult } from './app/chatgpt-auth';
       export { GET as signInGET } from './app/signin-with-chatgpt/route';
       export { GET as signOutGET } from './app/signout-with-chatgpt/route';
     `,
@@ -34,6 +34,7 @@ const bundled = await build({
             return {
               loader: "js",
               contents: `
+                export const after = () => {};
                 export class NextResponse extends Response {
                   constructor(body, init) {
                     super(body, init);
@@ -66,45 +67,43 @@ const bundled = await build({
 await mkdir(".sites-runtime/tests", { recursive: true });
 const bundlePath = resolve(".sites-runtime/tests/local-auth-routes.mjs");
 await writeFile(bundlePath, bundled.outputFiles[0].text);
-const { getChatGPTUser, signInGET, signOutGET } = await import(bundlePath);
+const { getChatGPTUser, getSessionAuthResult, signInGET, signOutGET } = await import(bundlePath);
 
-test("Preview login screen: shows Local Admin entry and collapsed optional email switcher without ChatGPT", () => {
+test("Login UI: renders Email/Password form with unconfigured notice, forgot-password button, and zero self-signup/ChatGPT/Google/OTP", () => {
   const html = renderToStaticMarkup(
-    createElement(StudioLogin, {
-      signInPath: "/signin-with-chatgpt?return_to=%2F",
-      localMode: true,
-    }),
+    createElement(StudioLogin, { providerConfigured: false }),
   );
-  assert.match(html, /เข้าสู่ระบบเป็น Local Admin/);
-  assert.match(html, /aria-expanded="false"/);
-  assert.doesNotMatch(html, /<input/);
-  assert.match(html, /signin-with-chatgpt\?return_to=%2F/);
-  assert.match(html, /target="_top"/);
-  assert.doesNotMatch(html, /ChatGPT|Google Sign-In/);
+  assert.match(html, /type="email"/);
+  assert.match(html, /type="password"/);
+  assert.match(html, /เข้าสู่ระบบ/);
+  assert.match(html, /ลืมรหัสผ่าน/);
+  assert.match(html, /ยังไม่ได้ตั้งค่า/);
+  assert.match(html, /disabled=""/);
+  assert.doesNotMatch(html, /ChatGPT|Google Sign-In|Local Admin|สมัครสมาชิกเอง\s*<\/button>|OTP/);
 });
 
-test("Preview skip-login: returns Local Admin when IAP is unset and supports email switch cookies", async () => {
+test("No Preview dev bypass: unauthenticated visitors receive null user and legacy signin route never issues local bypass cookies", async () => {
   const prevAudience = process.env.OPTIMA_IAP_AUDIENCE;
-  const prevSignedOut = process.env.OPTIMA_LOCAL_SIGNED_OUT;
+  const prevTrust = process.env.OPTIMA_TRUST_OAI_HEADERS;
   delete process.env.OPTIMA_IAP_AUDIENCE;
-  delete process.env.OPTIMA_LOCAL_SIGNED_OUT;
+  delete process.env.OPTIMA_TRUST_OAI_HEADERS;
   try {
+    const auth = await getSessionAuthResult();
+    assert.equal(auth.status, "unauthenticated");
     const user = await getChatGPTUser();
-    assert.equal(user?.displayName, "OPTIMA Local Admin");
+    assert.equal(user, null);
 
     const inRes = await signInGET(
       new Request(
-        "http://0.0.0.0:3000/signin-with-chatgpt?return_to=%2F&email=Staff%40Optima-Training.com",
+        "http://0.0.0.0:3000/signin-with-chatgpt?return_to=%2F&email=admin%40optima-training.com",
         { headers: { "x-forwarded-proto": "https" } },
       ),
     );
     assert.equal(inRes.status, 302);
     assert.equal(inRes.headers.get("location"), "/");
     const inCookies = inRes.headers.getSetCookie().join("\n");
-    assert.match(inCookies, /optima_local_signed_out=;/);
-    assert.match(inCookies, /optima_local_email=staff%40optima-training\.com/);
-    assert.match(inCookies, /SameSite=none/i);
-    assert.match(inCookies, /Secure/i);
+    assert.doesNotMatch(inCookies, /optima_local_email=admin/);
+    assert.doesNotMatch(inCookies, /optima_session=[^;]+/);
 
     const outRes = await signOutGET(
       new Request("http://127.0.0.1:3000/signout-with-chatgpt?return_to=%2F"),
@@ -112,12 +111,11 @@ test("Preview skip-login: returns Local Admin when IAP is unset and supports ema
     assert.equal(outRes.status, 302);
     assert.equal(outRes.headers.get("location"), "/");
     const outCookies = outRes.headers.getSetCookie().join("\n");
-    assert.match(outCookies, /optima_local_signed_out=1/);
-    assert.match(outCookies, /optima_local_email=;/);
+    assert.match(outCookies, /optima_session=;.*Max-Age=0/);
   } finally {
     if (prevAudience === undefined) delete process.env.OPTIMA_IAP_AUDIENCE;
     else process.env.OPTIMA_IAP_AUDIENCE = prevAudience;
-    if (prevSignedOut === undefined) delete process.env.OPTIMA_LOCAL_SIGNED_OUT;
-    else process.env.OPTIMA_LOCAL_SIGNED_OUT = prevSignedOut;
+    if (prevTrust === undefined) delete process.env.OPTIMA_TRUST_OAI_HEADERS;
+    else process.env.OPTIMA_TRUST_OAI_HEADERS = prevTrust;
   }
 });

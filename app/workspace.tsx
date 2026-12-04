@@ -558,12 +558,17 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     window.addEventListener("keydown", close);
     return () => { window.removeEventListener("keydown", close); previous?.focus(); };
   }, [printOptionsOpen]);
+  const printBaseTitle = useRef<string | null>(null);
   useEffect(() => {
     const cleanup = () => {
       delete document.documentElement.dataset.pdfMode;
       ["--pdf-fit-scale", "--pdf-fit-width", "--pdf-fit-padding-x", "--pdf-fit-padding-y"].forEach((property) =>
         document.documentElement.style.removeProperty(property),
       );
+      if (printBaseTitle.current !== null) {
+        document.title = printBaseTitle.current;
+        printBaseTitle.current = null;
+      }
     };
     window.addEventListener("afterprint", cleanup);
     return () => { window.removeEventListener("afterprint", cleanup); cleanup(); };
@@ -580,8 +585,9 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     if(generation!==documentRequest.current || fingerprint!==stateFingerprint(activeDocument.current))return;
     const root = document.documentElement;
     const paper = document.querySelector<HTMLElement>(".paper");
-    const screenScale = Number.parseFloat(paper ? getComputedStyle(paper).zoom || paper.style.zoom || "1" : "1") || 1;
-    const contentHeight = Math.max(A4_HEIGHT_PX, paper?.scrollHeight ?? 0, (paper?.getBoundingClientRect().height ?? 0) / screenScale);
+    if (!paper) return;
+    const screenScale = Number.parseFloat(getComputedStyle(paper).zoom || paper.style.zoom || "1") || 1;
+    const contentHeight = Math.max(A4_HEIGHT_PX, paper.scrollHeight ?? 0, (paper.getBoundingClientRect().height ?? 0) / screenScale);
     const fitScale = Math.min(1, (A4_HEIGHT_PX - 8) / contentHeight);
     if (mode === "fit" && 10.5 * fitScale < 7) { setStatus(state.lang === "th" ? "เนื้อหามากเกินไปสำหรับหน้าเดียวที่อ่านได้ กรุณาเลือกหลายหน้า" : "Too much content for a readable single page. Choose the multiple-page layout."); return; }
     root.dataset.pdfMode = mode;
@@ -592,6 +598,13 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     root.style.setProperty("--pdf-fit-width", `${210 / fitScale}mm`);
     root.style.setProperty("--pdf-fit-padding-x", `${8 / fitScale}mm`);
     root.style.setProperty("--pdf-fit-padding-y", `${10 / fitScale}mm`);
+    if (printBaseTitle.current === null) printBaseTitle.current = document.title;
+    const filenameParts = [
+      (activeDocument.current.documentNo || typeLabel(activeDocument.current.documentType, copy[activeDocument.current.lang])).trim(),
+      activeDocument.current.clientCompany.trim(),
+    ].filter(Boolean);
+    const safeTitle = filenameParts.join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (safeTitle) document.title = safeTitle;
 
     setPrintOptionsOpen(false);
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.print()));
@@ -1124,7 +1137,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
 
             <p className="document-workflow-note">{state.lang === "th" ? (state.documentType === "INVOICE" ? "กรอกงวดและยอดที่เรียกเก็บจริง รายละเอียดเป็น Free Text ส่วนลดไม่บังคับ" : "กรอกมูลค่าบริการของงวดก่อน VAT หรือยอดรวม VAT หากเลือกโหมดรวม VAT แล้ว ระบบคำนวณเงินรับหลังหักภาษีแยกต่างหาก ไม่ใช้เงินรับสุทธิเป็นฐานของรายการ") : (state.documentType === "INVOICE" ? "Enter this installment and the amount being billed. Billing details are free text; discount is optional." : "Enter this payment’s service amount before VAT, or including VAT when Include VAT is selected. Cash after withholding is calculated separately; do not enter net cash as the service amount.")}</p><div className="price-settings"><Field label={t.priceMode}><select value={state.priceMode} onChange={(e) => patch({ priceMode: e.target.value as State["priceMode"] })}><option value="EXCLUDE">{t.exclude}</option><option value="INCLUDE">{t.include}</option></select></Field><Field label="VAT (%)"><NumberInput min={0} max={100} value={state.vatRate} onValueChange={(value) => patch({ vatRate: value })}/></Field><Field label={t.docDiscount + " (" + state.currency + ") " + (state.lang === "th" ? "(ไม่บังคับ)" : "(optional)")}><NumberInput min={0} value={state.documentDiscount} onValueChange={(value) => patch({ documentDiscount: value })}/></Field><Field label={state.lang === "th" ? "สกุลเงิน" : "Currency"}><select value={state.currency} onChange={(e) => patch({ currency: e.target.value })}><option>THB</option><option>USD</option><option>SGD</option></select></Field></div>
             {<label className="discount-visibility"><span><strong>{state.lang === "th" ? "ภาษีหัก ณ ที่จ่าย 3%" : "Withholding tax 3%"}</strong><small>{state.lang === "th" ? "คำนวณจากค่าบริการหลังส่วนลดก่อน VAT และหักจากยอดชำระ ตรวจสอบประเภทบริการ ผู้จ่าย และเงื่อนไขการจ่ายก่อนออกเอกสาร" : "Calculated on the discounted service amount before VAT and deducted from the payment due. Check the payer, service type and payment terms before issuing."}</small></span><span className="toggle-control"><input type="checkbox" role="switch" checked={state.withholdingTaxRate === 3} onChange={(e) => patch({ withholdingTaxRate: e.target.checked ? 3 : 0 })} aria-label={state.lang === "th" ? "ใช้ภาษีหัก ณ ที่จ่าย 3%" : "Apply 3% withholding tax"}/><span className="toggle-track" aria-hidden="true"><span/></span></span></label>}
-            <FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} title={state.lang==='th'?'รูปแบบตารางในเอกสาร':'Document table display'} summary={state.showDiscount?(state.lang==='th'?'แสดงคอลัมน์ส่วนลด':'Discount column shown'):(state.lang==='th'?'ซ่อนคอลัมน์ส่วนลด':'Discount column hidden')}>
+            <FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} title={state.lang==='th'?'รูปแบบตารางในเอกสาร':'Document table display'} summary={state.discountPresentation==='PRICES'?(state.lang==='th'?'ราคาเต็มและราคาหลังส่วนลด':'Full and discounted prices'):state.showDiscount?(state.lang==='th'?'แสดงคอลัมน์ส่วนลด':'Discount column shown'):(state.lang==='th'?'ซ่อนคอลัมน์ส่วนลด':'Discount column hidden')}>
             <Field label={state.lang==="th"?"รูปแบบส่วนลด":"Discount presentation"}><select value={state.discountPresentation??"PERCENT"} onChange={e=>patch({discountPresentation:e.target.value as State["discountPresentation"]})}><option value="PERCENT">{state.lang==="th"?"อัตราส่วนลด (%)":"Discount percentage (%)"}</option><option value="PRICES">{state.lang==="th"?"ราคาเต็มและราคาสุทธิ แยกบรรทัด":"Full and discounted prices (separate lines)"}</option></select></Field>
             <label className="discount-visibility"><span><strong>{state.lang === "th" ? "แสดงคอลัมน์ส่วนลดในตาราง" : "Show discount column in item table"}</strong><small>{state.lang === "th" ? "ปิดเพื่อซ่อนเฉพาะคอลัมน์ส่วนลดในตาราง โดยสรุปยอดยังแสดงส่วนลดตามจริง" : "Hide only the table column; the summary still shows all applied discounts."}</small></span><span className="toggle-control"><input type="checkbox" role="switch" checked={state.showDiscount} onChange={(e) => patch({ showDiscount: e.target.checked })} aria-label={state.lang === "th" ? "แสดงคอลัมน์ส่วนลดในตาราง" : "Show discount column in item table"}/><span className="toggle-track" aria-hidden="true"><span/></span></span></label>
             {!state.showDiscount && state.discountPresentation!=="PRICES" && <div className="discount-amount-choice"><Field label={state.lang === "th" ? "จำนวนเงินที่แสดงในตาราง" : "Amount shown in item table"}><select value={state.hiddenDiscountAmount} onChange={(e) => patch({ hiddenDiscountAmount: e.target.value as State["hiddenDiscountAmount"] })}><option value="GROSS">{state.lang === "th" ? "ราคาเต็มก่อนส่วนลด" : "Full price before discount"}</option><option value="NET">{state.lang === "th" ? "ราคาหลังส่วนลด" : "Price after discount"}</option></select></Field><small>{state.lang === "th" ? "เปลี่ยนเฉพาะจำนวนเงินในตาราง ไม่กระทบยอดสรุปหรือการคำนวณ" : "Changes only the table amount, not the summary or calculations."}</small></div>}
@@ -1137,7 +1150,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
               <div className="form-grid item-grid">
                 <Field span label={state.lang === "th" ? "รูปแบบรายการ" : "Item type"}><select value={item.mode ?? "QUANTITY"} onChange={(e) => {
                   const mode = e.target.value as NonNullable<Item["mode"]>;
-                  updateItem(item.id, { mode,netUnitPrice:undefined, ...(mode === "AMOUNT" && item.mode !== "AMOUNT" ? { amount: calculateLineGross(item) } : {}) });
+                  updateItem(item.id, { mode, netUnitPrice: undefined, ...(mode === "TEXT" ? { discountPrecision: undefined } : {}), ...(mode === "AMOUNT" && item.mode !== "AMOUNT" ? { amount: calculateLineGross(item, state.calculationVersion) } : {}) });
                 }}><option value="QUANTITY">{state.lang === "th" ? "จำนวน × ราคาต่อหน่วย (โครงการ / วัน / หน่วย)" : "Quantity × unit price (projects / days / units)"}</option><option value="AMOUNT">{state.lang === "th" ? "จำนวนเงินโดยตรง / ยอดของงวด" : "Direct amount / installment amount"}</option><option value="TEXT">{state.lang === "th" ? "ข้อความอย่างเดียว (ไม่นำไปคำนวณ)" : "Free text only (excluded from totals)"}</option></select></Field>
                 <Field label={state.lang === "th" ? "หมวด" : "Category"}><input value={item.category} onChange={(e) => updateItem(item.id, { category: e.target.value })}/></Field>
                 <Field rich span label={state.lang === "th" ? "รายการ (Free Text)" : "Description (Free Text)"}><RichTextEditor itemDescription lang={state.lang} label={state.lang === "th" ? "รายการ (Free Text)" : "Description (Free Text)"} value={item.description} doc={item.richText?.description} maxLength={5000} onChange={(description,doc)=>updateItem(item.id,{description,richText:{...item.richText,description:doc}})}/></Field>
@@ -1146,7 +1159,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
                   <Field label={state.lang === "th" ? "หน่วย" : "Unit"}><input value={item.unit} placeholder={state.lang === "th" ? "โครงการ / วัน / คน" : "Project / Day / Participant"} onChange={(e) => updateItem(item.id, { unit: e.target.value })}/></Field>
                   <Field label={state.lang === "th" ? "ราคาต่อหน่วย" : "Unit Price"}><NumberInput min={0} value={item.unitPrice} onValueChange={(value) => updateItem(item.id, { unitPrice: value,netUnitPrice:undefined })}/></Field>
                 </>}
-                {state.documentType==="INVOICE"&&(item.mode??"QUANTITY")==="QUANTITY"&&<Field label={state.lang==="th"?"ราคาต่อหน่วยหลังส่วนลด":"Unit Price after Discount"}><NumberInput min={0} max={item.unitPrice} disabled={item.unitPrice<=0||Math.round(item.unitPrice*100)/100!==item.unitPrice} value={item.netUnitPrice??roundMoney(item.unitPrice*(1-item.discount/100))} onValueChange={net=>updateItem(item.id,{netUnitPrice:net,discountPrecision:6,discount:reverseDiscountPercent(item.unitPrice,net)})}/></Field>}
+                {state.documentType==="INVOICE"&&(item.mode??"QUANTITY")==="QUANTITY"&&<Field label={state.lang==="th"?"ราคาต่อหน่วยหลังส่วนลด":"Unit Price after Discount"}><NumberInput min={0} max={item.unitPrice} disabled={item.unitPrice<=0||Math.round(item.unitPrice*100)/100!==item.unitPrice} value={item.netUnitPrice??calculateLineAmount({...item,qty:1,mode:"QUANTITY"},state.calculationVersion)} onValueChange={net=>updateItem(item.id,{netUnitPrice:net,discountPrecision:6,discount:reverseDiscountPercent(item.unitPrice,net)})}/></Field>}
                 {item.mode === "AMOUNT" && <Field label={state.lang === "th" ? "จำนวนเงิน / ยอดของงวด" : "Amount / installment"}><NumberInput min={0} value={item.amount ?? 0} onValueChange={(value) => updateItem(item.id, { amount: value })}/></Field>}
                 {item.mode !== "TEXT" && <Field label={state.lang === "th" ? "จำนวนที่แสดง (Free Text, ไม่บังคับ)" : "Quantity display (Free Text, optional)"}><input value={item.quantityText ?? ""} onChange={(e) => updateItem(item.id, { quantityText: e.target.value })} placeholder={state.lang === "th" ? "เช่น 1 โครงการ / งวดที่ 1" : "e.g. 1 project / first installment"}/></Field>}
                 {item.mode !== "TEXT" && (state.documentType === "INVOICE" || state.showDiscount || item.discount > 0) && <Field label={t.perItemDiscount + " (%) " + (state.lang === "th" ? "(ไม่บังคับ)" : "(optional)")}><NumberInput min={0} max={100} fractionDigits={state.documentType==="INVOICE"?6:2} minimumFractionDigits={state.documentType==="INVOICE"?6:0} value={item.discount} onValueChange={(value) => updateItem(item.id, { discount: value,...(state.documentType==="INVOICE"?{discountPrecision:6,netUnitPrice:undefined}:{}) })}/></Field>}
@@ -1159,7 +1172,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
           <FormSection stage="terms" title={t.terms}><div className="form-grid two"><Field rich label={termsLabel(state.documentType, state.lang, t)}><RichTextEditor key={state.id??state.documentType} lang={state.lang} label={termsLabel(state.documentType, state.lang, t)} value={state.paymentTerms} doc={state.richText?.paymentTerms} onChange={(paymentTerms,doc)=>patch({paymentTerms,richText:{...state.richText,paymentTerms:doc}})}/></Field><Field rich label={state.lang === "th" ? "หมายเหตุ" : "Notes"}><RichTextEditor key={state.id??state.documentType} lang={state.lang} label={state.lang === "th" ? "หมายเหตุ" : "Notes"} value={state.notes} doc={state.richText?.notes} onChange={(notes,doc)=>patch({notes,richText:{...state.richText,notes:doc}})}/></Field><Field label={t.authorizedBy}><input value={state.optimaSignatoryName} onChange={(e) => patch({ optimaSignatoryName: e.target.value })}/></Field><Field label={state.lang === "th" ? "ตำแหน่ง" : "Position"}><input value={state.optimaSignatoryPosition} onChange={(e) => patch({ optimaSignatoryPosition: e.target.value })}/></Field><Field label={t.acceptedBy}><input value={state.clientSignatoryName} onChange={(e) => patch({ clientSignatoryName: e.target.value })}/></Field><Field label={state.lang === "th" ? "ตำแหน่ง" : "Position"}><input value={state.clientSignatoryPosition} onChange={(e) => patch({ clientSignatoryPosition: e.target.value })}/></Field><Field span label={t.upload}><div className="signature-upload" aria-busy={readingSignature}>{sigSrc ? <img src={sigSrc} alt="OPTIMA signature"/> : <span>{state.lang === "th" ? "ยังไม่มีลายเซ็น" : "No signature uploaded"}</span>}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={signature}/>{readingSignature&&<span role="status">{state.lang==="th"?"กำลังอ่านไฟล์ลายเซ็น…":"Reading signature…"}</span>}{sigSrc && <button type="button" onClick={removeSignature}>{state.lang === "th" ? "นำออก" : "Remove"}</button>}</div></Field>{sigSrc&&<SignatureSizeControl value={state.signatureScale} lang={state.lang} onChange={value=>patch({signatureScale:value})}/>}</div></FormSection>
           </fieldset></RichEditingDisabled.Provider>
         </section>
-        <section className={`preview panel independent-scroll preview-${previewZoom}`} tabIndex={0} aria-label={t.preview}><div className="panel-title sticky-title"><div><h2>{t.preview}</h2><p>{state.priceMode === "INCLUDE" ? t.include : t.exclude}</p></div><div className="preview-zoom" role="group" aria-label={state.lang==='th'?'ขนาดตัวอย่างเอกสาร':'Preview zoom'}><button type="button" aria-pressed={previewZoom==='fit'} onClick={()=>setPreviewZoom('fit')}>{state.lang==='th'?'พอดีความกว้าง':'Fit width'}</button><button type="button" aria-pressed={previewZoom==='actual'} onClick={()=>setPreviewZoom('actual')}>100%</button></div></div><DocumentPreview state={state} summary={summary} sigSrc={sigSrc}/></section>
+        <section className={`preview panel independent-scroll preview-${previewZoom}`} tabIndex={0} aria-label={t.preview}><div className="panel-title sticky-title"><div><h2>{t.preview}</h2><p>{state.priceMode === "INCLUDE" ? t.include : t.exclude}</p></div><div className="preview-zoom" role="group" aria-label={state.lang==='th'?'ขนาดตัวอย่างเอกสาร':'Preview zoom'}><button type="button" aria-pressed={previewZoom==='fit'} onClick={()=>setPreviewZoom('fit')}>{state.lang==='th'?'พอดีความกว้าง':'Fit width'}</button><button type="button" aria-pressed={previewZoom==='actual'} onClick={()=>setPreviewZoom('actual')}>100%</button></div></div><DocumentPreview state={state} summary={summary} sigSrc={sigSrc} previewZoom={previewZoom}/></section>
       </div></>}
 
       {view === "documents" && <section className="library-view documents-view">
@@ -1276,7 +1289,7 @@ function DocumentClosing({ state, summary, sigSrc, labels }: { state: State; sum
   </>;
 }
 
-function DocumentPreview({ state, summary, sigSrc }: { state: State; summary: Summary; sigSrc: string }) {
+function DocumentPreview({ state, summary, sigSrc, previewZoom = "fit" }: { state: State; summary: Summary; sigSrc: string; previewZoom?: "fit" | "actual" }) {
   const t = copy[state.lang];
   const shellRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLElement>(null);
@@ -1286,20 +1299,23 @@ function DocumentPreview({ state, summary, sigSrc }: { state: State; summary: Su
     const shell = shellRef.current;
     const paper = paperRef.current;
     if (!shell || !paper) return;
+    let frame = 0;
     const update = () => {
       const style = window.getComputedStyle(shell);
       const availableWidth = shell.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
       const nextScale = Math.min(1, Math.max(0, availableWidth) / A4_WIDTH_PX);
+      const effectiveScale = previewZoom === "actual" ? 1 : nextScale;
       setScale(nextScale);
-      setStageHeight(Math.max(A4_HEIGHT_PX * nextScale, paper.getBoundingClientRect().height));
+      setStageHeight(Math.max(A4_HEIGHT_PX * effectiveScale, paper.getBoundingClientRect().height));
     };
     update();
+    frame = window.requestAnimationFrame(update);
     const observer = new ResizeObserver(update);
     observer.observe(shell);
     observer.observe(paper);
-    return () => observer.disconnect();
-  }, []);
-  return <div className="paper-shell" ref={shellRef}><div className="paper-stage" style={{ width: A4_WIDTH_PX * scale, height: stageHeight }}><article className="paper" ref={paperRef} style={{ zoom: scale }}>
+    return () => { window.cancelAnimationFrame(frame); observer.disconnect(); };
+  }, [previewZoom]);
+  return <div className="paper-shell" ref={shellRef}><div className="paper-stage" style={{ width: A4_WIDTH_PX * (previewZoom === "actual" ? 1 : scale), height: stageHeight }}><article className="paper" ref={paperRef} style={{ zoom: scale }}>
     <DocumentHeader state={state} labels={t} className="doc-header-main"/>
     <DocumentMeta state={state} labels={t}/>
     <ProgramTitle state={state}/>

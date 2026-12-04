@@ -2,7 +2,7 @@
 import {pricingCalculationItems,pricingDocumentDiscount} from "../lib/pricing-calculator-state";
 
 import { useMemo, type ComponentProps, type Dispatch, type SetStateAction } from "react";
-import { calculateLineGross, calculateLineAmount, calculatePricing, calculateDocumentDiscount } from "../lib/pricing";
+import { calculateLineGross, calculateLineAmount, calculatePricing, roundMoney } from "../lib/pricing";
 import {FoldSection} from "./workspace-ui";
 import NumberInput from "./number-input";
 import { formatInputNumber } from "../lib/number-format";
@@ -21,10 +21,9 @@ export default function PricingCalculator({ lang, input, setInput, unmappedItems
     const prepNet = calculateLineAmount(rows[0], input.calculationVersion);
     const deliveryNet = calculateLineAmount(rows[1], input.calculationVersion);
     const materialNet = calculateLineAmount(rows[2], input.calculationVersion);
-    const subtotal = prepNet + deliveryNet + materialNet;
-    const extraAmount = pricingDocumentDiscount(input,subtotal);
-    const netRevenue = subtotal - extraAmount;
-    const rate = clampPercent(input.vatRate) / 100;
+    const subtotal = roundMoney(prepNet + deliveryNet + materialNet);
+    const extraAmount = pricingDocumentDiscount(input, subtotal);
+    const netRevenue = roundMoney(Math.max(0, subtotal - extraAmount));
     const totals = calculatePricing({ documentType: "QUOTATION", calculationVersion: input.calculationVersion, items: [{mode: "AMOUNT", amount: prepNet}, {mode: "AMOUNT", amount: deliveryNet}, {mode: "AMOUNT", amount: materialNet}], documentDiscount: extraAmount, vatRate: clampPercent(input.vatRate), priceMode: input.priceMode });
     const { beforeVat, vat, total: clientPrice } = totals;
     const directCost = nonNegative(input.days) * nonNegative(input.trainerCost)

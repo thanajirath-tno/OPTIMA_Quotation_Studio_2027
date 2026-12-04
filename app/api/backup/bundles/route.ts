@@ -4,7 +4,7 @@ import {STORAGE_LIMITS} from '../../../../lib/storage-health';
 import { storageHandler } from "../../../../db";
 import { env } from "../../../../port/runtime";
 import { asc, and, eq, getTableColumns, inArray, byteLength } from "../../../../db/query";
-import { getAllowedUser, isAdmin } from "../../../../lib/authorization";
+import { requireApiAdmin } from "../../../../lib/authorization";
 import { getDb } from "../../../../db";
 import { documents, documentRevisions, auditLogs, appUsers, documentSequences, withholdingRecords } from "../../../../db/schema";
 import { createBackupArchive, type BackupTables } from "../../../../lib/backup-archive";
@@ -26,8 +26,8 @@ function partition(table:keyof BackupTables,rows:Row[]):Part[] {
   }
   if(group.length)parts.push({table,rows:group});return parts;
 }
-async function handlePOST() {
-  const user=await getAllowedUser();if(!user||!await isAdmin(user))return Response.json({error:"Admin access required"},{status:403});
+async function handlePOST(request:Request) {
+  const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;const user=auth.user;
   try{
     await requireNoPendingViewAudits();
     const db=getDb();
@@ -57,7 +57,7 @@ async function handlePOST() {
   }catch(error){return Response.json({error:error instanceof Error?error.message:"Unable to capture backup snapshot"},{status:400});}
 }
 async function handleGET(request:Request) {
-  const user=await getAllowedUser();if(!user||!await isAdmin(user))return Response.json({error:"Admin access required"},{status:403});
+  const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;const user=auth.user;
   try{
     const params=new URL(request.url).searchParams,id=params.get("id")??"",index=Number(params.get("part"));
     if(!validId(id)||!Number.isInteger(index)||index<0)throw new Error("Invalid backup part");
@@ -86,7 +86,7 @@ async function handleGET(request:Request) {
   }catch(error){return Response.json({error:error instanceof Error?error.message:"Unable to export backup part"},{status:400});}
 }
 async function handleDELETE(request:Request) {
-  const user=await getAllowedUser();if(!user||!await isAdmin(user))return Response.json({error:"Admin access required"},{status:403});
+  const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;const user=auth.user;
   const id=new URL(request.url).searchParams.get("id")??"";if(!validId(id))return Response.json({error:"Invalid backup session"},{status:400});
   const object=await env.BUCKET.get(key(id));if(object){const plan=JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as Plan;if(plan.owner!==user.userId)return Response.json({error:"Access denied"},{status:403});for(const part of plan.parts)if(part.table==='withholding')for(const row of part.rows)if(typeof row.snapshotKey==='string'&&row.snapshotKey.startsWith(`backup-bundles/${id}/withholding/`))await env.BUCKET.delete(row.snapshotKey);await env.BUCKET.delete(key(id));}
   return Response.json({deleted:true});

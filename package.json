@@ -9,7 +9,7 @@
     "dev": "next dev --webpack -p 3000 -H 0.0.0.0",
     "build": "next build --webpack",
     "start": "next start -p 3000 -H 0.0.0.0",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern OPTIMA_v107_Cloud_Run_Port",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern .checkpoints --ignore-pattern OPTIMA_v107_Cloud_Run_Port",
     "test": "node scripts/test-workflow.mjs"
   },
   "dependencies": {

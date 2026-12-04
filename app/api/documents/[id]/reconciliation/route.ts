@@ -1,13 +1,13 @@
 import { storageHandler } from "../../../../../db";
-import { getAllowedUser } from "../../../../../lib/authorization";
+import { requireApiUser } from "../../../../../lib/authorization";
 import { getDb } from "../../../../../db";
 import { documents } from "../../../../../db/schema";
 import { and, eq, ne, payloadValue } from "../../../../../db/query";
 import { paymentSummary } from "../../../../../lib/reconciliation";
 export const dynamic = "force-dynamic";
-async function handleGET(_request: Request, context: {params: Promise<{id:string}>}) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({error:"Unauthorized"},{status:401});
+async function handleGET(request: Request, context: {params: Promise<{id:string}>}) {
+  const auth = await requireApiUser(request);
+  if (!auth.ok) return auth.response;
   try {
     const {id} = await context.params;
     const db = getDb();

@@ -1,9 +1,8 @@
 import { storageHandler } from "../../../db";
-import { getAllowedUser } from "../../../lib/authorization";
+import { requireApiAdmin } from "../../../lib/authorization";
 import { asc } from "../../../db/query";
 import { getDb } from "../../../db";
 import { auditLogs, documents } from "../../../db/schema";
-import { isAdmin } from "../../../lib/authorization";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +11,8 @@ function csvCell(value: unknown) {
 }
 
 async function handleGET(request: Request) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (!await isAdmin(user)) return Response.json({ error: "เฉพาะ Admin เท่านั้นที่ส่งออกข้อมูลได้" }, { status: 403 });
+  const auth = await requireApiAdmin(request);
+  if (!auth.ok) return auth.response;
   try {
     const db = getDb();
     const rows = await db.select().from(documents).orderBy(asc(documents.createdAt));

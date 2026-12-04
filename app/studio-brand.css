@@ -25,12 +25,17 @@
 .qs-sign-in-card h1 { margin:0; color:var(--qs-navy); font-weight:700; font-size:26px; line-height:1.35; }
 .qs-description { margin:10px 0 24px; color:var(--qs-muted); font-size:14px; }
 .qs-sign-in-action { width:100%; display:flex; align-items:center; justify-content:center; min-height:48px; padding:10px 14px; border:0; border-radius:10px; background:var(--qs-navy); color:var(--qs-white); text-decoration:none; text-align:center; font:inherit; font-size:16px; font-weight:700; cursor:pointer; }
-.qs-sign-in-action:hover { background:var(--qs-blue); }
+.qs-sign-in-action:hover:not(:disabled) { background:var(--qs-blue); }
+.qs-sign-in-action:disabled { opacity:.52; cursor:not-allowed; }
 .qs-login a:focus-visible,.qs-login button:focus-visible,.qs-login input:focus-visible { outline:2px solid var(--qs-blue); outline-offset:2px; }
 .qs-help { margin:20px 0 0; font-size:12px; color:var(--qs-muted); }
+.qs-auth-form { display:grid; gap:14px; }
+.qs-field { display:grid; gap:6px; }
+.qs-status-notice { margin:0 0 16px; padding:12px 14px; border:1px solid #d7dfef; border-left:3px solid var(--qs-blue); border-radius:8px; background:var(--qs-tint); color:var(--qs-navy); font-size:13px; line-height:1.5; }
+.qs-status-success { margin:0; padding:12px 14px; border:1px solid #c4ddd4; border-radius:8px; background:#f1faf6; color:#245e50; font-size:13px; line-height:1.5; }
 .qs-local-switcher { margin-top:14px; }
 .qs-local-toggle { width:100%; min-height:36px; padding:6px 8px; border:0; background:transparent; color:var(--qs-muted); font:inherit; font-size:13px; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
-.qs-local-toggle:hover { color:var(--qs-blue); }
+.qs-local-toggle:hover:not(:disabled) { color:var(--qs-blue); }
 .qs-local-form { margin-top:10px; padding-top:12px; border-top:1px solid var(--qs-line); display:grid; gap:10px; }
 .qs-local-label { font-size:13px; font-weight:600; color:var(--qs-body); }
 .qs-local-input { width:100%; min-height:42px; padding:8px 12px; border:1px solid var(--qs-line); border-radius:8px; font:inherit; font-size:14px; color:var(--qs-body); background:var(--qs-white); box-sizing:border-box; }
@@ -61,4 +66,33 @@
 .site-gate-brand .qs-gate-logo { width:min(100%,220px); height:auto; }
 @media (max-width:540px) {
   .workspace-ribbon .app-ribbon-brand img { width:96px; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .qs-sign-in-card {
+    animation: qs-card-in 210ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .qs-auth-form {
+    animation: qs-form-in 175ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .qs-sign-in-action, .qs-local-toggle, .qs-local-input, .qs-language button {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out, transform 140ms ease-out;
+  }
+  .qs-sign-in-action:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .qs-sign-in-action:active:not(:disabled) {
+    transform: none;
+  }
+  @keyframes qs-card-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes qs-form-in {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  .qs-sign-in-card, .qs-auth-form { animation: none; }
+  .qs-sign-in-action, .qs-local-toggle, .qs-local-input, .qs-language button { transition: none; }
 }

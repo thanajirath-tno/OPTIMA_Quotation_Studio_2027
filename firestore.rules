@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // OPTIMA Quotation Studio stores business documents and user access in its
+    // existing storage layer, not Firestore. Lock down Firestore completely.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

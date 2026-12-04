@@ -1,5 +1,5 @@
 import { storageHandler } from "../../../db";
-import { getAllowedUser } from "../../../lib/authorization";
+import { requireApiUser } from "../../../lib/authorization";
 import { validSignatureImage } from "../../../lib/signature-image";
 import { env } from "../../../port/runtime";
 import { readJsonObject, requestInputResponse } from "../../../lib/request-input";
@@ -7,8 +7,9 @@ import { readJsonObject, requestInputResponse } from "../../../lib/request-input
 export const dynamic = "force-dynamic";
 
 async function handlePOST(request: Request) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireApiUser(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
   try {
     const { dataUrl } = await readJsonObject(request,2_200_000);
     const match = typeof dataUrl === "string" ? dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/) : null;

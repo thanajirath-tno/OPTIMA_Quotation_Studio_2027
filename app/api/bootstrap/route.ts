@@ -1,12 +1,14 @@
 import { initializeRecords,storageHandler,storageReady } from "../../../db";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import { BOOTSTRAP_ADMIN,normalizedEmail } from "../../../lib/authorization";
+import { bootstrapAdminEmail,normalizedEmail } from "../../../lib/authorization";
 
 export async function POST(request:Request){
  const local=process.env.OPTIMA_RUNTIME==="local"||!process.env.OPTIMA_GCS_BUCKET;
  if(!local&&process.env.OPTIMA_ENABLE_BOOTSTRAP!=="1")return new Response(null,{status:404});
  const user=await getChatGPTUser();
- if(!user||!BOOTSTRAP_ADMIN||normalizedEmail(user.email)!==BOOTSTRAP_ADMIN)return new Response(null,{status:403});
+ if(!user)return new Response(null,{status:401,headers:{"Cache-Control":"no-store"}});
+ const bootstrapAdmin=bootstrapAdminEmail();
+ if(!bootstrapAdmin||normalizedEmail(user.email)!==bootstrapAdmin)return new Response(null,{status:403,headers:{"Cache-Control":"no-store"}});
  const originHeader=request.headers.get("origin");
  const expectedOrigin=local?("http://127.0.0.1:"+(process.env.PORT||"3000")):process.env.OPTIMA_PUBLIC_ORIGIN;
  const hostHeader=request.headers.get("x-forwarded-host")||request.headers.get("host");

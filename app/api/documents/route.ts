@@ -1,6 +1,6 @@
 import {filterDocumentMetadata} from '../../../lib/document-list';
 import { storageHandler } from "../../../db";
-import { getAllowedUser } from "../../../lib/authorization";
+import { requireApiUser } from "../../../lib/authorization";
 import { and, eq, ne } from "../../../db/query";
 import { getDb } from "../../../db";
 import { auditLogs, documents, documentRevisions } from "../../../db/schema";
@@ -28,8 +28,8 @@ function unavailable(error: unknown) {
 }
 
 async function handleGET(request: Request) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireApiUser(request);
+  if (!auth.ok) return auth.response;
   try {
     const params = new URL(request.url).searchParams;
     const db=getDb();
@@ -41,8 +41,9 @@ async function handleGET(request: Request) {
 }
 
 async function handlePOST(request: Request) {
-  const user = await getAllowedUser();
-  if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await requireApiUser(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
   try {
     const input = await readJsonObject(request);
     if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "ข้อมูลเอกสารไม่ถูกต้อง" }, { status: 400 });

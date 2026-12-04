@@ -14,7 +14,7 @@ const source=await build({entryPoints:[resolve('app/api/documents/route.ts')],bu
  b.onResolve({filter:/authorization$/},()=>({path:'authorization',namespace:'test'}));
  b.onResolve({filter:/chatgpt-auth$/},()=>({path:'auth',namespace:'test'}));
  b.onResolve({filter:/\/db$/},()=>({path:'db',namespace:'test'}));
- b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='authorization'?'export const getAllowedUser=async()=>globalThis.__siteTestUser;export const isAdmin=async()=>true;':a.path==='auth'?'export const getChatGPTUser=async()=>globalThis.__siteTestUser;':'export const getDb=()=>globalThis.__siteTestDb;export const storageHandler=handler=>handler;',loader:'js'}));
+ b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='authorization'?'export const getAllowedUser=async()=>globalThis.__siteTestUser;export const isAdmin=async()=>true;export const requireApiUser=async()=>globalThis.__siteTestUser?{ok:true,user:globalThis.__siteTestUser,role:"ADMIN",authMethod:"session"}:{ok:false,response:Response.json({error:"Unauthorized"},{status:401})};export const requireApiAdmin=requireApiUser;':a.path==='auth'?'export const getChatGPTUser=async()=>globalThis.__siteTestUser;':'export const getDb=()=>globalThis.__siteTestDb;export const storageHandler=handler=>handler;',loader:'js'}));
 }}]});
 // Store the compiled route beside node_modules so external framework dependencies resolve.
 const {writeFile,mkdir}=await import('node:fs/promises');await mkdir('.sites-runtime/api-tests',{recursive:true});await writeFile('.sites-runtime/api-tests/documents.mjs',source.outputFiles[0].text);

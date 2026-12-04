@@ -1,9 +1,9 @@
 import {getDb,storageHandler,verifyRecordStorage} from '../../../db';
-import {getAllowedUser,isAdmin} from '../../../lib/authorization';
+import {requireApiAdmin} from '../../../lib/authorization';
 import {readJsonObject,requestInputResponse} from '../../../lib/request-input';
-export const GET=storageHandler(async()=>{const user=await getAllowedUser();if(!user||!await isAdmin(user))return Response.json({error:'Admin access required'},{status:403});return Response.json({recovery:await getDb().recovery()},{headers:{'Cache-Control':'no-store'}});});
+export const GET=storageHandler(async(request:Request)=>{const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;return Response.json({recovery:await getDb().recovery()},{headers:{'Cache-Control':'no-store'}});});
 export const POST=storageHandler(async(request:Request)=>{
- const user=await getAllowedUser();if(!user||!await isAdmin(user))return Response.json({error:'Admin access required'},{status:403});let input;try{input=await readJsonObject(request,4096);}catch(e){return requestInputResponse(e)??Response.json({error:'Unable to read recovery request'},{status:400});}
+ const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;const user=auth.user;let input;try{input=await readJsonObject(request,4096);}catch(e){return requestInputResponse(e)??Response.json({error:'Unable to read recovery request'},{status:400});}
  const db=getDb(),current=await db.recovery();
  if(input.action==='begin'){
   if(current&&current.owner!==user.userId)return Response.json({error:'Recovery belongs to another administrator'},{status:409});
