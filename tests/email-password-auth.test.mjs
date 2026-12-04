@@ -793,7 +793,7 @@ test('Auth 7: Business smoke test — authenticated user creates, saves, reopens
     // Staff creates & saves Quotation
     const payload = {
       documentType: 'QUOTATION',
-      documentNo: 'QT-202612-001',
+      documentNo: 'QT-2612-001',
       issueDate: '2026-12-04',
       documentStatus: 'ISSUED',
       clientCompany: 'OPTIMA Smoke Test Co., Ltd.',
@@ -822,7 +822,7 @@ test('Auth 7: Business smoke test — authenticated user creates, saves, reopens
     const reopenRes = await ctx.call('/api/documents/' + saved.id, { cookie: staffCookie });
     assert.equal(reopenRes.status, 200);
     const reopened = await reopenRes.json();
-    assert.equal(reopened.document.documentNo, 'QT-202612-001');
+    assert.equal(reopened.document.documentNo, 'QT-2612-001');
     assert.equal(reopened.document.totalMinor, 2675000);
     assert.equal(reopened.document.clientCompany, 'OPTIMA Smoke Test Co., Ltd.');
 

@@ -9,39 +9,43 @@
   --qs-white:#fff;
   min-height:100vh;
   min-height:100svh;
-  background:var(--qs-tint);
-  color:var(--qs-body);
-  font-family:"Maven Pro Variable","Noto Sans Thai Variable";
+  background:#eef1f6;
+  color:#1e2d4d;
+  font-family:"Maven Pro Variable","Noto Sans Thai Variable",Arial,"Leelawadee UI",Tahoma,sans-serif;
+  font-optical-sizing:auto;
+  -webkit-font-smoothing:antialiased;
   line-height:1.5;
 }
 .qs-brand-panel { display:none; }
 .qs-form-panel { min-height:inherit; min-width:0; display:grid; grid-template-rows:auto 1fr auto; gap:24px; padding:16px; }
 .qs-language { display:flex; align-items:center; gap:6px; justify-self:end; color:var(--qs-muted); font-size:14px; }
-.qs-language button { min-height:44px; padding:8px; border:0; background:transparent; color:inherit; cursor:pointer; }
+.qs-language button { min-height:44px; padding:8px; border:0; background:transparent; color:inherit; cursor:pointer; font-weight:500; }
 .qs-language button[aria-pressed="true"] { color:var(--qs-blue); font-weight:700; text-decoration:underline; text-underline-offset:4px; }
 .qs-sign-in { display:grid; justify-items:center; align-content:center; gap:20px; min-width:0; }
 .qs-mobile-logo { display:block; width:min(100%,240px); height:auto; background:var(--qs-white); border-radius:8px; }
-.qs-sign-in-card { width:min(100%,400px); min-width:0; padding:32px 24px; border:1px solid var(--qs-line); border-radius:16px; background:var(--qs-white); box-shadow:0 8px 24px rgba(30,58,110,.08); }
-.qs-sign-in-card h1 { margin:0; color:var(--qs-navy); font-weight:700; font-size:26px; line-height:1.35; }
-.qs-description { margin:10px 0 24px; color:var(--qs-muted); font-size:14px; }
-.qs-sign-in-action { width:100%; display:flex; align-items:center; justify-content:center; min-height:48px; padding:10px 14px; border:0; border-radius:10px; background:var(--qs-navy); color:var(--qs-white); text-decoration:none; text-align:center; font:inherit; font-size:16px; font-weight:700; cursor:pointer; }
-.qs-sign-in-action:hover:not(:disabled) { background:var(--qs-blue); }
-.qs-sign-in-action:disabled { opacity:.52; cursor:not-allowed; }
-.qs-login a:focus-visible,.qs-login button:focus-visible,.qs-login input:focus-visible { outline:2px solid var(--qs-blue); outline-offset:2px; }
-.qs-help { margin:20px 0 0; font-size:12px; color:var(--qs-muted); }
+.qs-sign-in-card { width:min(100%,410px); min-width:0; padding:32px 24px; border:1px solid #dce2ec; border-radius:14px; background:var(--qs-white); box-shadow:0 12px 36px rgba(30,58,110,.08); }
+.qs-sign-in-card h1 { margin:0; color:var(--qs-navy); font-weight:700; font-size:26px; line-height:1.3; letter-spacing:-.01em; text-wrap:balance; }
+.qs-description { margin:8px 0 24px; color:var(--qs-muted); font-size:14px; line-height:1.55; }
+.qs-sign-in-action { width:100%; display:flex; align-items:center; justify-content:center; min-height:46px; padding:10px 16px; border:0; border-radius:8px; background:var(--qs-navy); color:var(--qs-white); text-decoration:none; text-align:center; font:inherit; font-size:15px; font-weight:700; cursor:pointer; box-shadow:0 2px 8px rgba(30,58,110,.18); }
+.qs-sign-in-action:hover:not(:disabled) { background:var(--qs-blue); box-shadow:0 4px 14px rgba(31,67,151,.24); }
+.qs-sign-in-action:disabled { opacity:.52; cursor:not-allowed; box-shadow:none; }
+.qs-login a:focus-visible,.qs-login button:focus-visible { outline:2px solid var(--qs-blue); outline-offset:2px; }
+.qs-login input:focus-visible { outline:none; border-color:var(--qs-blue); box-shadow:0 0 0 3px rgba(31,67,151,.14); }
+.qs-help { margin:20px 0 0; font-size:12px; color:var(--qs-muted); line-height:1.55; }
 .qs-auth-form { display:grid; gap:14px; }
 .qs-field { display:grid; gap:6px; }
-.qs-status-notice { margin:0 0 16px; padding:12px 14px; border:1px solid #d7dfef; border-left:3px solid var(--qs-blue); border-radius:8px; background:var(--qs-tint); color:var(--qs-navy); font-size:13px; line-height:1.5; }
+.qs-status-notice { margin:0 0 16px; padding:12px 14px; border:1px solid #d4ddef; border-radius:8px; background:#f4f7fc; color:var(--qs-navy); font-size:13px; line-height:1.5; }
 .qs-status-success { margin:0; padding:12px 14px; border:1px solid #c4ddd4; border-radius:8px; background:#f1faf6; color:#245e50; font-size:13px; line-height:1.5; }
 .qs-local-switcher { margin-top:14px; }
-.qs-local-toggle { width:100%; min-height:36px; padding:6px 8px; border:0; background:transparent; color:var(--qs-muted); font:inherit; font-size:13px; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.qs-local-toggle { width:100%; min-height:38px; padding:6px 8px; border:0; background:transparent; color:var(--qs-muted); font:inherit; font-size:13px; font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .qs-local-toggle:hover:not(:disabled) { color:var(--qs-blue); }
 .qs-local-form { margin-top:10px; padding-top:12px; border-top:1px solid var(--qs-line); display:grid; gap:10px; }
-.qs-local-label { font-size:13px; font-weight:600; color:var(--qs-body); }
-.qs-local-input { width:100%; min-height:42px; padding:8px 12px; border:1px solid var(--qs-line); border-radius:8px; font:inherit; font-size:14px; color:var(--qs-body); background:var(--qs-white); box-sizing:border-box; }
-.qs-local-submit { min-height:42px; padding:8px 14px; border:1px solid var(--qs-navy); border-radius:10px; background:var(--qs-white); color:var(--qs-navy); font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+.qs-local-label { font-size:13px; font-weight:600; color:#2c3a57; }
+.qs-local-input { width:100%; min-height:44px; padding:9px 12px; border:1px solid #d5dce7; border-radius:8px; font:inherit; font-size:14px; color:#1e2d4d; background:var(--qs-white); box-sizing:border-box; }
+.qs-local-input:hover:not(:disabled) { border-color:#bcc7da; }
+.qs-local-submit { min-height:42px; padding:8px 14px; border:1px solid var(--qs-navy); border-radius:8px; background:var(--qs-white); color:var(--qs-navy); font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
 .qs-local-submit:hover { background:var(--qs-tint); }
-.qs-local-error { margin:0; font-size:12px; color:var(--qs-crimson); font-weight:600; }
+.qs-local-error { margin:0; font-size:13px; color:var(--qs-crimson); font-weight:600; line-height:1.45; }
 .qs-tagline { margin:0; color:var(--qs-muted); font-size:16px; font-weight:500; }
 .qs-tagline strong { color:var(--qs-navy); font-weight:700; }
 .qs-full-stop { color:var(--qs-crimson); }

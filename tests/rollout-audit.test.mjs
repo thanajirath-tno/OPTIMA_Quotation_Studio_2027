@@ -19,7 +19,14 @@ import { paymentSummary } from "../lib/reconciliation.ts";
 import { blankWht, whtTotals } from "../lib/withholding.ts";
 import { createWhtPdf, thaiBaht } from "../lib/withholding-pdf.ts";
 import { withholdingAssets } from "../lib/withholding-assets.ts";
-import { defaultCompanySettings } from "../lib/settings.ts";
+import { defaultCompanySettings, validCompanySettings } from "../lib/settings.ts";
+import {
+  composeDocumentNumber,
+  documentNumberSuffix,
+  documentPrefix,
+  documentYearMonth,
+  validDocumentNumber,
+} from "../lib/document-number.ts";
 
 test("Roll-out audit: v3 pricing, VAT Exclude/Include, WHT 3%, complimentary items, and reverse discount parity", () => {
   // 1. Reverse discount -> calculateLineAmount exact satang parity (including awkward repeating decimals)
@@ -263,4 +270,69 @@ test("Roll-out audit: CSS print isolation and reduced-motion transition guards",
   assert.match(globalsCss, /@media screen and \(prefers-reduced-motion: reduce\)/);
   assert.match(brandCss, /@keyframes qs-card-in/);
   assert.match(brandCss, /@media screen and \(prefers-reduced-motion: reduce\)/);
+
+  // Settings action spacing & header user info visibility beside digital clock
+  assert.match(globalsCss, /\.settings-actions\s*\{[^}]*margin-top:\s*22px/);
+  assert.match(globalsCss, /\.app-ribbon-account\s*\{[^}]*border-left:/);
+  assert.match(globalsCss, /@media \(max-width: 1260px\)[\s\S]*\.app-ribbon-account > span\s*\{\s*display:\s*flex;/);
+});
+
+test("Document numbering uses QT/IN/RE-YYMM-[number] while preserving legacy suffix parsing", () => {
+  assert.equal(documentPrefix("QUOTATION"), "QT");
+  assert.equal(documentPrefix("INVOICE"), "IN");
+  assert.equal(documentPrefix("RECEIPT"), "RE");
+  assert.equal(documentYearMonth("2026-12-04"), "2612");
+  assert.equal(documentYearMonth("2026-01-15"), "2601");
+
+  assert.equal(composeDocumentNumber("QUOTATION", "2026-12-04", "001"), "QT-2612-001");
+  assert.equal(composeDocumentNumber("INVOICE", "2026-12-04", "042"), "IN-2612-042");
+  assert.equal(composeDocumentNumber("RECEIPT", "2026-12-04", "108"), "RE-2612-108");
+
+  assert.equal(validDocumentNumber("QT-2612-001", "QUOTATION", "2026-12-04"), true);
+  assert.equal(validDocumentNumber("IN-2612-042", "INVOICE", "2026-12-04"), true);
+  assert.equal(validDocumentNumber("RE-2612-108", "RECEIPT", "2026-12-04"), true);
+
+  // Rejects legacy 6-digit YYYYMM on newly composed/validated numbers and mismatched prefix/month
+  assert.equal(validDocumentNumber("QT-202612-001", "QUOTATION", "2026-12-04"), false);
+  assert.equal(validDocumentNumber("QT-2612-001", "INVOICE", "2026-12-04"), false);
+  assert.equal(validDocumentNumber("RE-2611-001", "RECEIPT", "2026-12-04"), false);
+
+  // Suffix extraction continues to parse both new YYMM and legacy YYYYMM numbers cleanly
+  assert.equal(documentNumberSuffix("QT-2612-007", "QUOTATION", "2026-12-04"), "007");
+  assert.equal(documentNumberSuffix("IN-2612-120", "INVOICE", "2026-12-04"), "120");
+  assert.equal(documentNumberSuffix("RE-2612-05", "RECEIPT", "2026-12-04"), "05");
+  assert.equal(documentNumberSuffix("QT-202612-007", "QUOTATION", "2026-12-04"), "007");
+});
+
+test("Company settings accept optional default signatureKey UUID and reject malformed keys", () => {
+  assert.equal(validCompanySettings(defaultCompanySettings), true);
+  assert.equal(validCompanySettings({ ...defaultCompanySettings, signatureKey: "" }), true);
+  assert.equal(
+    validCompanySettings({
+      ...defaultCompanySettings,
+      signatureKey: "123e4567-e89b-12d3-a456-426614174000",
+    }),
+    true,
+  );
+  assert.equal(
+    validCompanySettings({
+      ...defaultCompanySettings,
+      signatureKey: "../traversal.png",
+    }),
+    false,
+  );
+  assert.equal(
+    validCompanySettings({
+      ...defaultCompanySettings,
+      signatureKey: "NOT-A-UUID",
+    }),
+    false,
+  );
+  assert.equal(
+    validCompanySettings({
+      ...defaultCompanySettings,
+      signatureKey: 12345,
+    }),
+    false,
+  );
 });

@@ -16,9 +16,9 @@ export default function WorkspaceDateTime({lang}:{lang:"th"|"en"}) {
     document.addEventListener("visibilitychange",tick);
     return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",tick);};
   },[]);
-  const label=lang==="th"?"วันที่และเวลาไทย (UTC+7)":"Thailand date and time (UTC+7)";
+  const label=lang==="th"?"วันที่และเวลา กรุงเทพมหานคร (UTC+7)":"Bangkok date and time (UTC+7)";
   return <aside className="workspace-datetime" aria-label={label} title={label}>
-    <div className="workspace-clock"><Clock3 aria-hidden="true"/><time dateTime={now?.toISOString()}>{now?formats.time.format(now):"--:--:--"}</time><small>{lang==="th"?"เวลาไทย":"BKK"}</small></div>
+    <div className="workspace-clock"><Clock3 aria-hidden="true"/><time dateTime={now?.toISOString()}>{now?formats.time.format(now):"--:--:--"}</time></div>
     <div className="workspace-calendar"><CalendarDays aria-hidden="true"/><time dateTime={now?.toISOString()}>{now?formats.date.format(now):"—"}</time></div>
   </aside>;
 }

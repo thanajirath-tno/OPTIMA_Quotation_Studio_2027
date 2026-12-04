@@ -5,7 +5,7 @@ export const documentPrefix = (type: DocumentNumberType) =>
 
 export function documentYearMonth(issueDate: string) {
   return /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(issueDate)
-    ? issueDate.slice(0, 4) + issueDate.slice(5, 7) : "";
+    ? issueDate.slice(2, 4) + issueDate.slice(5, 7) : "";
 }
 
 export function documentNumberSuffix(number: string, type: DocumentNumberType, issueDate: string) {
