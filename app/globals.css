@@ -1588,6 +1588,265 @@ main { min-width: 0; }
     background: #fafbfd;
     border-bottom-color: #e6ebf3;
   }
+  .app-shell .pricing-preview {
+    background: #ffffff;
+    border: 1px solid #dce2ec;
+    border-radius: var(--ui-radius);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: auto;
+  }
+  .app-shell .pricing-preview > .pricing-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .app-shell .pricing-preview > .pricing-card > header {
+    min-height: 0;
+    padding: 16px 18px 14px;
+    border-radius: 0;
+    border-bottom: 1px solid #e6ebf3;
+    background: #fafbfd;
+  }
+  .app-shell .pricing-preview > .pricing-card > header p {
+    margin-top: 4px;
+    color: #5b6882;
+    font-size: .8125rem;
+    line-height: 1.45;
+  }
+  .app-shell .pricing-preview > .pricing-card > .pricing-card-body {
+    padding: 16px 18px;
+  }
+  .app-shell .pricing-preview .pricing-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .app-shell .pricing-preview .pricing-kpi {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 86px;
+    gap: 10px;
+    padding: 13px 14px;
+    border: 1px solid #dfe5f0;
+    border-radius: 8px;
+    background: #fafbfd;
+  }
+  .app-shell .pricing-preview .pricing-kpi span {
+    color: #55637d;
+    font-size: .8rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .app-shell .pricing-preview .pricing-kpi strong {
+    margin-top: 0;
+    color: #1f3864;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .app-shell .pricing-preview .pricing-kpi.accent {
+    border-color: #f0bfd1;
+    background: #fdf2f6;
+  }
+  .app-shell .pricing-preview .pricing-kpi.accent strong {
+    color: #c81952;
+  }
+  .app-shell .pricing-preview .pricing-kpi.target {
+    border-color: #bce5d3;
+    background: #effaf5;
+  }
+  .app-shell .pricing-preview .pricing-kpi.approval {
+    border-color: #efd99f;
+    background: #fff9e9;
+  }
+  .app-shell .pricing-preview .pricing-kpi.below {
+    border-color: #f1bec3;
+    background: #fff1f2;
+  }
+  .app-shell .pricing-preview .pricing-guardrail {
+    margin-top: 12px;
+    padding: 11px 14px;
+    border: 1px solid #e3e8f2;
+    border-radius: 8px;
+    background: #f5f7fb;
+    color: #52607a;
+    font-size: .84rem;
+    line-height: 1.48;
+  }
+  .app-shell .pricing-preview .pricing-guardrail.target {
+    border-color: #bce5d3;
+    background: #eaf8f2;
+    color: #176947;
+  }
+  .app-shell .pricing-preview .pricing-guardrail.approval {
+    border-color: #efd99f;
+    background: #fff7e2;
+    color: #815400;
+  }
+  .app-shell .pricing-preview .pricing-guardrail.below {
+    border-color: #f1bec3;
+    background: #fdecef;
+    color: #9e2632;
+  }
+  .app-shell .client-preview-disclosure {
+    padding: 6px 18px 12px;
+    border-top: 1px solid #e6ebf3;
+  }
+  .app-shell .client-preview-disclosure > summary {
+    padding: 10px 0;
+    color: #1f3864;
+    font-size: .9rem;
+    font-weight: 600;
+  }
+  .app-shell .client-preview-disclosure[open] > .pricing-paper {
+    margin-bottom: 10px;
+    border-color: #dce2ec;
+    border-radius: 0 0 8px 8px;
+    box-shadow: 0 6px 18px rgb(31 56 100 / 7%);
+  }
+  .app-shell .client-preview-disclosure .pricing-preview-head {
+    margin-top: 4px;
+    border-radius: 8px 8px 0 0;
+    background: #1f3864;
+  }
+  .app-shell .pricing-internal-note {
+    margin: 0 18px 18px;
+    padding: 11px 14px;
+    border: 1px solid #e3e8f2;
+    border-radius: 8px;
+    background: #f5f7fb;
+    color: #5b6882;
+    font-size: .8125rem;
+    line-height: 1.5;
+  }
+
+  /* Invoice & Receipt source picker and workflow card alignment */
+  .app-shell .quotation-link {
+    margin-top: 14px;
+    padding: 14px 16px;
+    border: 1px solid #e2e8f2;
+    border-radius: var(--control-radius);
+    background: #fafbfd;
+  }
+  .app-shell .quotation-link > .field > span:first-child {
+    margin-bottom: 8px;
+    color: #1f3864;
+    font-size: .84rem;
+    font-weight: 600;
+  }
+  .app-shell .quotation-link > small {
+    display: block;
+    margin-top: 10px;
+    color: #5b6882;
+    font-size: .8rem;
+    line-height: 1.48;
+  }
+  .app-shell .field > .source-picker,
+  .app-shell .editor .field > .source-picker {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 0;
+    min-width: 0;
+    font-size: inherit;
+    font-weight: 400;
+    color: inherit;
+  }
+  .app-shell .source-picker input[type="search"],
+  .app-shell .source-picker select {
+    width: 100%;
+    min-height: 42px;
+    height: 42px;
+    padding: 0 12px;
+    border: 1px solid #cfd8e8;
+    border-radius: var(--control-radius);
+    background-color: #ffffff;
+    color: #1e2d4d;
+    font-size: .9375rem;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .app-shell .source-picker input[type="search"]::placeholder {
+    color: #7c89a2;
+    font-weight: 400;
+  }
+  .app-shell .source-picker select {
+    font-weight: 500;
+    padding-right: 32px;
+  }
+  .app-shell .source-picker-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: #4a5875;
+    font-size: .8125rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .app-shell .source-picker-all input[type="checkbox"] {
+    margin: 0;
+    accent-color: #d41c58;
+  }
+  .app-shell .source-picker-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 2px;
+  }
+  .app-shell .source-picker-pagination .button.small {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 14px;
+    font-size: .8125rem;
+    font-weight: 600;
+  }
+  .app-shell .source-picker-pagination small {
+    margin: 0;
+    flex: 1 1 auto;
+    text-align: center;
+    color: #5b6882;
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  .app-shell .invoice-scope-import {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border: 1px solid #e2e8f2;
+    border-radius: var(--control-radius);
+    background: #fafbfd;
+    gap: 10px 12px;
+  }
+  .app-shell .invoice-scope-import .button {
+    min-height: 42px;
+    height: 42px;
+  }
+  .app-shell .invoice-scope-import small {
+    color: #5b6882;
+    font-size: .8rem;
+    line-height: 1.48;
+  }
+  .app-shell .form-grid.three.receipt-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .app-shell .form-grid.three.receipt-fields > .field:last-child {
+    grid-column: 1 / -1;
+    padding: 14px 16px;
+    border: 1px solid #e2e8f2;
+    border-radius: var(--control-radius);
+    background: #fafbfd;
+  }
+  .app-shell .document-workflow-note {
+    border: 1px solid #e2e8f2;
+    background: #f5f7fb;
+    color: #475569;
+    font-size: .84rem;
+    line-height: 1.55;
+  }
   .app-shell .pricing-table th,
   .app-shell .log-table th {
     background: #f4f6fb;
