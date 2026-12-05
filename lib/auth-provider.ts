@@ -11,6 +11,7 @@ export type ProviderSignInResult =
       email: string;
       emailVerified: boolean;
       displayName: string;
+      idToken?: string;
     }
   | {
       ok: false;
@@ -39,6 +40,18 @@ export type ProviderInviteResult =
         | "PROVIDER_UNAVAILABLE";
     };
 
+export type ProviderPasswordSetupResult =
+  | { ok: true; email: string; uid?: string; created: boolean }
+  | {
+      ok: false;
+      code:
+        | "NOT_CONFIGURED"
+        | "WEAK_PASSWORD"
+        | "ACCOUNT_ALREADY_EXISTS_RESET_SENT"
+        | "EMAIL_PASSWORD_DISABLED"
+        | "PROVIDER_UNAVAILABLE";
+    };
+
 export interface AuthProviderAdapter {
   isConfigured(): boolean;
   signInWithPassword(email: string, password: string): Promise<ProviderSignInResult>;
@@ -46,6 +59,11 @@ export interface AuthProviderAdapter {
   ensureUserAndSendInvite(email: string, continueUrl?: string): Promise<ProviderInviteResult>;
   verifyPasswordResetCode(oobCode: string): Promise<ProviderResetVerifyResult>;
   confirmPasswordReset(oobCode: string, newPassword: string): Promise<ProviderResetConfirmResult>;
+  provisionOrSetUserPassword?(
+    email: string,
+    newPassword: string,
+    continueUrl?: string,
+  ): Promise<ProviderPasswordSetupResult>;
 }
 
 type ProviderJwk = JsonWebKey & { kid?: string; kty?: string };
@@ -135,6 +153,10 @@ export function isPasswordAuthConfigured(): boolean {
 
 export function setAuthProviderForTests(adapter: AuthProviderAdapter | null) {
   testAdapter = adapter;
+}
+
+export function isUsingTestAuthProvider(): boolean {
+  return testAdapter !== null;
 }
 
 function decodeBase64UrlJson(segment: string): Record<string, unknown> {
@@ -229,7 +251,7 @@ export function verifyFirebaseIdTokenWithKeys(
   }
 }
 
-async function getAdminAccessToken(): Promise<string | null> {
+export async function getAdminAccessToken(): Promise<string | null> {
   if (adminTokenCache && adminTokenCache.expiresAt > Date.now()) {
     return adminTokenCache.value;
   }
@@ -356,6 +378,7 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
         displayName:
           (typeof data.displayName === "string" && data.displayName.trim()) ||
           verified.displayName,
+        idToken: data.idToken,
       };
     } catch {
       return { ok: false, code: "PROVIDER_UNAVAILABLE" };
@@ -530,6 +553,140 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
         return { ok: false, code: "PROVIDER_UNAVAILABLE" };
       }
       return { ok: true, email: normalizeEmailAddress(data.email) };
+    } catch {
+      return { ok: false, code: "PROVIDER_UNAVAILABLE" };
+    }
+  },
+
+  async provisionOrSetUserPassword(email, newPassword, continueUrl) {
+    const cfg = getAuthProviderConfig();
+    if (!cfg.configured) return { ok: false, code: "NOT_CONFIGURED" };
+    const normalized = normalizeEmailAddress(email);
+    const adminToken = await getAdminAccessToken();
+
+    if (adminToken) {
+      try {
+        const lookupRes = await fetch(
+          `${IDENTITY_TOOLKIT_BASE}/projects/${encodeURIComponent(cfg.projectId)}/accounts:lookup`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${adminToken}`,
+            },
+            body: JSON.stringify({ email: [normalized] }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
+        if (!lookupRes.ok) return { ok: false, code: "PROVIDER_UNAVAILABLE" };
+        const lookupData = (await lookupRes.json()) as {
+          users?: Array<{ localId?: string }>;
+        };
+        const existingUid = lookupData.users?.[0]?.localId;
+
+        if (existingUid) {
+          const updateRes = await fetch(
+            `${IDENTITY_TOOLKIT_BASE}/projects/${encodeURIComponent(cfg.projectId)}/accounts:update`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${adminToken}`,
+              },
+              body: JSON.stringify({
+                localId: existingUid,
+                password: newPassword,
+                emailVerified: true,
+                disableUser: false,
+              }),
+              cache: "no-store",
+              signal: AbortSignal.timeout(10_000),
+            },
+          );
+          if (!updateRes.ok) {
+            const errData = (await updateRes.json().catch(() => ({}))) as {
+              error?: { message?: string };
+            };
+            if (/WEAK_PASSWORD/.test(errData.error?.message ?? "")) {
+              return { ok: false, code: "WEAK_PASSWORD" };
+            }
+            return { ok: false, code: "PROVIDER_UNAVAILABLE" };
+          }
+          return { ok: true, email: normalized, uid: existingUid, created: false };
+        }
+
+        const createRes = await fetch(
+          `${IDENTITY_TOOLKIT_BASE}/projects/${encodeURIComponent(cfg.projectId)}/accounts`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${adminToken}`,
+            },
+            body: JSON.stringify({
+              email: normalized,
+              password: newPassword,
+              emailVerified: true,
+              disabled: false,
+            }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
+        if (!createRes.ok) {
+          const errData = (await createRes.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          if (/WEAK_PASSWORD/.test(errData.error?.message ?? "")) {
+            return { ok: false, code: "WEAK_PASSWORD" };
+          }
+          return { ok: false, code: "PROVIDER_UNAVAILABLE" };
+        }
+        const createdData = (await createRes.json()) as { localId?: string };
+        return { ok: true, email: normalized, uid: createdData.localId, created: true };
+      } catch {
+        return { ok: false, code: "PROVIDER_UNAVAILABLE" };
+      }
+    }
+
+    // Starter Tier (no IAM admin credentials): create Firebase Auth account directly using Email/Password signUp.
+    try {
+      const signUpRes = await fetch(
+        `${IDENTITY_TOOLKIT_BASE}/accounts:signUp?key=${encodeURIComponent(cfg.apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalized,
+            password: newPassword,
+            returnSecureToken: true,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      const signUpData = (await signUpRes.json().catch(() => ({}))) as {
+        localId?: string;
+        error?: { message?: string };
+      };
+      if (signUpRes.ok && signUpData.localId) {
+        return { ok: true, email: normalized, uid: signUpData.localId, created: true };
+      }
+      const msg = signUpData.error?.message ?? "";
+      if (/WEAK_PASSWORD/.test(msg)) {
+        return { ok: false, code: "WEAK_PASSWORD" };
+      }
+      if (/OPERATION_NOT_ALLOWED|CONFIGURATION_NOT_FOUND/.test(msg)) {
+        return { ok: false, code: "EMAIL_PASSWORD_DISABLED" };
+      }
+      if (/EMAIL_EXISTS/.test(msg)) {
+        // Account already exists in Firebase Auth without IAM update credentials;
+        // dispatch Firebase's password reset link so the user can still set a new password safely.
+        await this.sendPasswordResetLink(normalized, continueUrl);
+        return { ok: false, code: "ACCOUNT_ALREADY_EXISTS_RESET_SENT" };
+      }
+      return { ok: false, code: "PROVIDER_UNAVAILABLE" };
     } catch {
       return { ok: false, code: "PROVIDER_UNAVAILABLE" };
     }

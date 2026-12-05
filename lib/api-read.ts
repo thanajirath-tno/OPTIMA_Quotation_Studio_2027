@@ -1,8 +1,8 @@
 /** Bound both headers and JSON body reads. Writes keep their explicit retry IDs. */
-export async function readApiJson<T>(url:string,timeoutMs=30000):Promise<{response:Response;data:T}>{
+export async function readApiJson<T>(url:string,timeoutMs=30000,headers?:Record<string,string>):Promise<{response:Response;data:T}>{
  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
  try{return await Promise.race([
-  (async()=>{const response=await fetch(url,{signal:controller.signal});const data=await response.json() as T;return {response,data};})(),
+  (async()=>{const init:RequestInit=headers&&Object.keys(headers).length?{signal:controller.signal,headers}:{signal:controller.signal};const response=await fetch(url,init);const data=await response.json() as T;return {response,data};})(),
   new Promise<never>((_,reject)=>{timer=setTimeout(()=>{reject(new Error('Loading timed out. Your draft is preserved. Please retry.'));controller.abort();},timeoutMs);}),
  ]);}finally{if(timer!==undefined)clearTimeout(timer);}
 }

@@ -7,6 +7,10 @@ import {
   type ChatGPTUser,
 } from "../app/chatgpt-auth";
 import { isValidSameOriginRequest } from "./auth-session";
+import {
+  extractFirebaseIdTokenFromRequest,
+  getFirestoreUser,
+} from "./firestore-users";
 
 // Legacy constant preserved for existing system settings/directory row keys & backup metadata.
 export const BOOTSTRAP_ADMIN = (
@@ -35,6 +39,7 @@ export function systemSettingsRowEmail(): string {
 
 export async function accessRole(
   user: { email: string },
+  idToken?: string,
 ): Promise<"ADMIN" | "USER" | null> {
   const email = normalizedEmail(user.email);
   const configuredBootstrap = bootstrapAdminEmail();
@@ -44,7 +49,14 @@ export async function accessRole(
     .from(appUsers)
     .where(eq(appUsers.email, email))
     .limit(1);
-  return entry?.active ? (entry.role === "ADMIN" ? "ADMIN" : "USER") : null;
+  if (entry) {
+    return entry.active ? (entry.role === "ADMIN" ? "ADMIN" : "USER") : null;
+  }
+  const remote = await getFirestoreUser(email, idToken);
+  if (remote) {
+    return remote.active ? (remote.role === "ADMIN" ? "ADMIN" : "USER") : null;
+  }
+  return null;
 }
 
 export async function isAdmin(user: { email: string }): Promise<boolean> {
@@ -112,7 +124,10 @@ export async function requireApiUser(request?: Request): Promise<ApiAuthResult> 
     };
   }
 
-  const role = await accessRole(auth.user);
+  const role = await accessRole(
+    auth.user,
+    extractFirebaseIdTokenFromRequest(request),
+  );
   if (!role) {
     return {
       ok: false,

@@ -7,13 +7,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // --- Hardened Global Primitives (Phase 3) ---
+    // --- Hardened Global Primitives ---
     function isSignedIn() {
       return request.auth != null;
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && (
+          request.auth.token.email_verified == true
+          || request.auth.token.firebase.sign_in_provider == 'password'
+        );
     }
 
     function isOwner(userId) {
@@ -22,6 +26,42 @@ service cloud.firestore {
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 254
+        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isCorporateEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[a-z0-9._%+\\-]+@optima-training\\.com$');
+    }
+
+    function isValidTokenHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'thanajirath@optima-training.com';
+    }
+
+    function isDirectoryAdmin() {
+      return isBootstrapAdmin()
+        || (
+          isVerifiedUser()
+          && request.auth.token.email is string
+          && isValidEmailDocId(request.auth.token.email)
+          && exists(/databases/$(database)/documents/app_users/$(request.auth.token.email))
+          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email)).data.active == true
+          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email)).data.role == 'ADMIN'
+        );
     }
 
     function incoming() {
@@ -113,7 +153,6 @@ service cloud.firestore {
       ];
     }
 
-    // --- Entity Validation Blueprint (Pillar 2) ---
     function isValidWorkspaceDraft(data) {
       return data.keys().hasAll(draftAllFields())
         && data.keys().hasOnly(draftAllFields())
@@ -168,20 +207,64 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function appUserAllFields() {
+      return [
+        'email', 'role', 'active', 'authProviderUid',
+        'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
+      ];
+    }
+
+    function appUserMutableFields() {
+      return [
+        'role', 'active', 'authProviderUid',
+        'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
+      ];
+    }
+
+    function isValidAppUser(data, emailId) {
+      return data.keys().hasAll(appUserAllFields())
+        && data.keys().hasOnly(appUserAllFields())
+        && data.email == emailId
+        && isCorporateEmail(data.email)
+        && data.role in ['ADMIN', 'USER']
+        && data.active is bool
+        && isBoundedString(data.authProviderUid, 128)
+        && isBoundedString(data.legacyUserId, 128)
+        && isBoundedString(data.inviteSentAt, 64)
+        && isBoundedString(data.updatedAt, 64)
+        && isBoundedString(data.updatedByEmail, 254);
+    }
+
+    function setupTokenAllFields() {
+      return [
+        'tokenHash', 'email', 'createdByEmail',
+        'createdAt', 'expiresAt', 'usedAt'
+      ];
+    }
+
+    function isValidSetupToken(data, tokenHash) {
+      return data.keys().hasAll(setupTokenAllFields())
+        && data.keys().hasOnly(setupTokenAllFields())
+        && data.tokenHash == tokenHash
+        && isValidTokenHash(data.tokenHash)
+        && isCorporateEmail(data.email)
+        && isBoundedString(data.createdByEmail, 254)
+        && isBoundedString(data.createdAt, 64)
+        && isBoundedString(data.expiresAt, 64)
+        && isBoundedString(data.usedAt, 64);
+    }
+
     // --- Owner-Isolated Periodic Auto-Save Collection ---
     match /users/{userId}/autosaves/{draftId} {
-      // Pillar 6 (PII Isolation) + Pillar 3 (Path Hardening): only verified owner may read own draft.
       allow get: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
         && (resource == null || resource.data.ownerId == request.auth.uid);
 
-      // Pillar 8 (Secure List Queries): explicitly enforce resource.data.ownerId == request.auth.uid.
       allow list: if isOwner(userId)
         && isValidId(userId)
         && resource.data.ownerId == request.auth.uid;
 
-      // Pillar 2 + Pillar 3 + Temporal Integrity: strict create blueprint.
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
@@ -189,7 +272,6 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      // Pillar 2 + Action-Based Update + Immortal Fields + Temporal Integrity.
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
@@ -200,11 +282,58 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(draftMutableFields());
 
-      // Only the verified owner may delete their own auto-save draft.
       allow delete: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
         && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Durable Corporate User Directory (RBAC-Protected) ---
+    match /app_users/{emailId} {
+      // Admins can read any directory entry; verified users may read only their own entry on sign-in.
+      allow get: if isValidEmailDocId(emailId)
+        && (
+          isDirectoryAdmin()
+          || (
+            isVerifiedUser()
+            && request.auth.token.email == emailId
+            && (resource == null || resource.data.email == request.auth.token.email)
+          )
+        );
+
+      allow list: if isDirectoryAdmin();
+
+      allow create: if isDirectoryAdmin()
+        && isValidEmailDocId(emailId)
+        && isValidAppUser(incoming(), emailId);
+
+      allow update: if isDirectoryAdmin()
+        && isValidEmailDocId(emailId)
+        && isValidAppUser(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly(appUserMutableFields());
+
+      allow delete: if false;
+    }
+
+    // --- Admin-Issued Hashed One-Time Password Setup Tokens ---
+    match /password_setup_tokens/{tokenHash} {
+      allow get, list: if isDirectoryAdmin();
+
+      allow create: if isDirectoryAdmin()
+        && isValidTokenHash(tokenHash)
+        && isValidSetupToken(incoming(), tokenHash)
+        && incoming().usedAt == '';
+
+      allow update: if isDirectoryAdmin()
+        && isValidTokenHash(tokenHash)
+        && isValidSetupToken(incoming(), tokenHash)
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['usedAt']);
+
+      allow delete: if false;
     }
   }
 }

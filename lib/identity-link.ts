@@ -3,6 +3,7 @@ import { appUsers, auditLogs, documents } from "../db/schema";
 import { eq } from "../db/query";
 import { bootstrapAdminEmail, normalizedEmail } from "./authorization";
 import { isAllowedCorporateEmail } from "./auth-provider";
+import { getFirestoreUser, upsertFirestoreUser } from "./firestore-users";
 
 export type IdentityLinkOutcome =
   | {
@@ -78,6 +79,7 @@ export async function resolveAndLinkUserIdentity(input: {
   email: string;
   authUid: string;
   displayName: string;
+  idToken?: string;
 }): Promise<IdentityLinkOutcome> {
   const email = normalizedEmail(input.email);
   if (!isAllowedCorporateEmail(email)) {
@@ -87,11 +89,57 @@ export async function resolveAndLinkUserIdentity(input: {
   const db = getDb();
   const bootstrapAdmin = bootstrapAdminEmail();
   const isBootstrap = Boolean(bootstrapAdmin && email === bootstrapAdmin);
-  const [existing] = await db
+  const [localExisting] = await db
     .select()
     .from(appUsers)
     .where(eq(appUsers.email, email))
     .limit(1);
+
+  const remoteUser = await getFirestoreUser(email, input.idToken);
+  let existing = localExisting;
+
+  // Hydrate or refresh local directory row from persistent Firestore when available.
+  if (
+    remoteUser &&
+    (!localExisting ||
+      (remoteUser.updatedAt &&
+        (!localExisting.updatedAt || remoteUser.updatedAt > localExisting.updatedAt)))
+  ) {
+    const mergedRow = {
+      ...(localExisting ?? {}),
+      email,
+      role: remoteUser.role,
+      active: remoteUser.active,
+      updatedAt: remoteUser.updatedAt || new Date().toISOString(),
+      ...(remoteUser.authProviderUid
+        ? { authProviderUid: remoteUser.authProviderUid }
+        : {}),
+      ...(remoteUser.legacyUserId ? { legacyUserId: remoteUser.legacyUserId } : {}),
+      ...(remoteUser.inviteSentAt ? { inviteSentAt: remoteUser.inviteSentAt } : {}),
+    };
+    await db
+      .insert(appUsers)
+      .values(mergedRow)
+      .onConflictDoUpdate({
+        target: appUsers.email,
+        set: {
+          role: mergedRow.role,
+          active: mergedRow.active,
+          updatedAt: mergedRow.updatedAt,
+          ...(mergedRow.authProviderUid
+            ? { authProviderUid: mergedRow.authProviderUid }
+            : {}),
+          ...(mergedRow.legacyUserId ? { legacyUserId: mergedRow.legacyUserId } : {}),
+          ...(mergedRow.inviteSentAt ? { inviteSentAt: mergedRow.inviteSentAt } : {}),
+        },
+      });
+    const [refreshed] = await db
+      .select()
+      .from(appUsers)
+      .where(eq(appUsers.email, email))
+      .limit(1);
+    existing = refreshed ?? localExisting;
+  }
 
   if (!existing && !isBootstrap) {
     return { ok: false, reason: "NOT_ENROLLED" };
@@ -203,6 +251,21 @@ export async function resolveAndLinkUserIdentity(input: {
         createdAt: now,
       }),
     ]);
+
+    // Mirror linked UID back to Firestore when server/admin permissions allow it.
+    await upsertFirestoreUser(
+      {
+        email,
+        role,
+        active: true,
+        authProviderUid: input.authUid,
+        legacyUserId: resolvedUserId ?? "",
+        inviteSentAt: existing?.inviteSentAt ?? "",
+        updatedAt: now,
+        updatedByEmail: email,
+      },
+      input.idToken,
+    ).catch(() => {});
   }
 
   return {

@@ -566,7 +566,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
         void firebaseSignOut(auth).catch(() => {});
         return;
       }
-      setFirestoreUid(fbUser.emailVerified ? fbUser.uid : null);
+      setFirestoreUid(fbUser.uid);
     });
     return () => unsubscribe();
   }, [user.email]);

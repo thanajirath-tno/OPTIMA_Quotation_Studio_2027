@@ -7,21 +7,128 @@ import {
   requireApiAdmin,
 } from "../../../lib/authorization";
 import {
+  getAuthProviderConfig,
   isAllowedCorporateEmail,
   isPasswordAuthConfigured,
 } from "../../../lib/auth-provider";
 import { revokeAllSessionsForEmail } from "../../../lib/auth-session";
+import {
+  extractFirebaseIdTokenFromRequest,
+  listFirestoreUsers,
+  recordFirestoreSetupToken,
+  upsertFirestoreUser,
+} from "../../../lib/firestore-users";
+import { createPasswordSetupToken } from "../../../lib/password-setup-tokens";
 import { readJsonObject, requestInputResponse } from "../../../lib/request-input";
+import {
+  getMailProviderStatus,
+  sendWelcomeInviteEmail,
+} from "../../../lib/welcome-email";
 
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+function buildPublicOrigin(request: Request): string {
+  const configuredOrigin = getAuthProviderConfig().publicOrigin;
+  if (configuredOrigin) return configuredOrigin;
+  try {
+    const url = new URL(request.url);
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
+    const proto = forwardedProto || url.protocol.replace(/:$/, "");
+    if (host && (proto === "https" || proto === "http")) {
+      return `${proto}://${host}`;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return "https://optima-training.com";
+}
+
+interface MergedUserRecord {
+  email: string;
+  role: "ADMIN" | "USER";
+  active: boolean;
+  updatedAt?: string;
+  authProviderUid?: string;
+  legacyUserId?: string;
+  inviteSentAt?: string | null;
+  identityConflict?: {
+    attemptedUid: string;
+    detectedAt: string;
+    reason: string;
+  } | null;
+}
+
+async function loadMergedUsers(idToken?: string): Promise<MergedUserRecord[]> {
+  const [localUsers, remoteUsers] = await Promise.all([
+    getDb().select().from(appUsers).orderBy(asc(appUsers.email)),
+    listFirestoreUsers(idToken),
+  ]);
+
+  const byEmail = new Map<string, MergedUserRecord>();
+  for (const row of localUsers) {
+    const email = normalizedEmail(row.email);
+    byEmail.set(email, {
+      email,
+      role: row.role === "ADMIN" ? "ADMIN" : "USER",
+      active: Boolean(row.active),
+      updatedAt: row.updatedAt,
+      authProviderUid: row.authProviderUid ?? undefined,
+      legacyUserId: row.legacyUserId ?? undefined,
+      inviteSentAt: row.inviteSentAt ?? null,
+      identityConflict: row.identityConflict ?? null,
+    });
+  }
+
+  if (remoteUsers) {
+    for (const remote of remoteUsers) {
+      const email = normalizedEmail(remote.email);
+      const local = byEmail.get(email);
+      if (!local) {
+        byEmail.set(email, {
+          email,
+          role: remote.role,
+          active: remote.active,
+          updatedAt: remote.updatedAt,
+          authProviderUid: remote.authProviderUid || undefined,
+          legacyUserId: remote.legacyUserId || undefined,
+          inviteSentAt: remote.inviteSentAt || null,
+          identityConflict: null,
+        });
+      } else {
+        const remoteIsNewer =
+          Boolean(remote.updatedAt) &&
+          (!local.updatedAt || remote.updatedAt >= local.updatedAt);
+        byEmail.set(email, {
+          email,
+          role: remoteIsNewer ? remote.role : local.role,
+          active: remoteIsNewer ? remote.active : local.active,
+          updatedAt: remoteIsNewer ? remote.updatedAt : local.updatedAt,
+          authProviderUid: local.authProviderUid || remote.authProviderUid || undefined,
+          legacyUserId: local.legacyUserId || remote.legacyUserId || undefined,
+          inviteSentAt:
+            (remoteIsNewer ? remote.inviteSentAt : local.inviteSentAt) ||
+            local.inviteSentAt ||
+            remote.inviteSentAt ||
+            null,
+          identityConflict: local.identityConflict ?? null,
+        });
+      }
+    }
+  }
+
+  return Array.from(byEmail.values()).sort((a, b) => a.email.localeCompare(b.email));
+}
+
 async function handleGET(request: Request) {
   const auth = await requireApiAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const users = await getDb().select().from(appUsers).orderBy(asc(appUsers.email));
+  const idToken = extractFirebaseIdTokenFromRequest(request);
+  const users = await loadMergedUsers(idToken);
   const bootstrapAdmin = bootstrapAdminEmail();
   const bootstrapEntry = bootstrapAdmin
     ? users.find((x) => x.email === bootstrapAdmin)
@@ -60,7 +167,11 @@ async function handleGET(request: Request) {
   ];
 
   return Response.json(
-    { users: list, providerConfigured: isPasswordAuthConfigured() },
+    {
+      users: list,
+      providerConfigured: isPasswordAuthConfigured(),
+      mailProvider: getMailProviderStatus(),
+    },
     { headers: NO_STORE },
   );
 }
@@ -104,6 +215,8 @@ async function handlePOST(request: Request) {
     );
   }
 
+  const typedRole: "ADMIN" | "USER" = role === "ADMIN" ? "ADMIN" : "USER";
+
   // Enforce corporate email domain in normal runtime (isolated legacy test harness may opt into non-domain test emails).
   if (process.env.OPTIMA_TRUST_OAI_HEADERS !== "1" && !isAllowedCorporateEmail(email)) {
     return Response.json(
@@ -115,7 +228,7 @@ async function handlePOST(request: Request) {
   const bootstrapAdmin = bootstrapAdminEmail();
   if (
     (bootstrapAdmin && email === bootstrapAdmin) ||
-    (email === normalizedEmail(user.email) && (!input.active || role !== "ADMIN"))
+    (email === normalizedEmail(user.email) && (!input.active || typedRole !== "ADMIN"))
   ) {
     return Response.json(
       { error: "Cannot remove your own administrator access" },
@@ -123,8 +236,9 @@ async function handlePOST(request: Request) {
     );
   }
 
+  const idToken = extractFirebaseIdTokenFromRequest(request);
   const db = getDb();
-  const allUsers = await db.select().from(appUsers);
+  const allUsers = await loadMergedUsers(idToken);
   const existing = allUsers.find((entry) => entry.email === email);
 
   // Never allow disabling or demoting the last active ADMIN in the system.
@@ -134,7 +248,7 @@ async function handlePOST(request: Request) {
     if (entry.active && entry.role === "ADMIN") activeAdmins.add(entry.email);
   }
   const currentlyActiveAdmin = activeAdmins.has(email);
-  const willStayActiveAdmin = input.active && role === "ADMIN";
+  const willStayActiveAdmin = input.active && typedRole === "ADMIN";
   if (currentlyActiveAdmin && !willStayActiveAdmin && activeAdmins.size <= 1) {
     return Response.json(
       { error: "Cannot disable or demote the last active administrator" },
@@ -148,25 +262,91 @@ async function handlePOST(request: Request) {
   const auditDetails = JSON.stringify({
     targetEmail: email,
     before: existing ? { role: existing.role, active: existing.active } : null,
-    after: { role, active: input.active },
+    after: { role: typedRole, active: input.active },
     changedAt: now,
   });
 
-  await db.batch([
+  const shouldSendInvite =
+    isNew &&
+    input.active &&
+    input.sendInvite !== false &&
+    process.env.OPTIMA_TRUST_OAI_HEADERS !== "1" &&
+    isAllowedCorporateEmail(email);
+
+  let invitePayload:
+    | {
+        sent: boolean;
+        provider: "resend" | "smtp" | "none";
+        inviteSentAt: string | null;
+        setupUrl?: string;
+        emailPreview?: { subject: string; html: string; text: string };
+        error?: string;
+      }
+    | undefined;
+
+  let nextInviteSentAt = existing?.inviteSentAt ?? "";
+
+  if (shouldSendInvite) {
+    const issued = createPasswordSetupToken({ email, role: typedRole, ttlHours: 24 });
+    const setupUrl = `${buildPublicOrigin(request)}/reset-password?setupToken=${encodeURIComponent(issued.token)}`;
+
+    await recordFirestoreSetupToken(
+      {
+        tokenHash: issued.tokenHash,
+        email,
+        createdByEmail: user.email,
+        createdAt: issued.createdAt,
+        expiresAt: issued.expiresAt,
+        usedAt: "",
+      },
+      idToken,
+    );
+
+    const emailResult = await sendWelcomeInviteEmail({
+      recipientEmail: email,
+      role: typedRole,
+      setupUrl,
+      invitedByEmail: user.email,
+      expiresHours: 24,
+    });
+
+    if (emailResult.sent) {
+      nextInviteSentAt = now;
+    }
+
+    invitePayload = {
+      sent: emailResult.sent,
+      provider: emailResult.provider,
+      inviteSentAt: emailResult.sent ? now : null,
+      ...(emailResult.sent
+        ? {}
+        : {
+            setupUrl,
+            emailPreview: emailResult.rendered,
+            error: emailResult.error,
+          }),
+    };
+  }
+
+  const batchOps = [
     db
       .insert(appUsers)
       .values({
         email,
-        role,
+        role: typedRole,
         active: input.active,
         updatedAt: now,
+        ...(existing?.authProviderUid ? { authProviderUid: existing.authProviderUid } : {}),
+        ...(existing?.legacyUserId ? { legacyUserId: existing.legacyUserId } : {}),
+        ...(nextInviteSentAt ? { inviteSentAt: nextInviteSentAt } : {}),
       })
       .onConflictDoUpdate({
         target: appUsers.email,
         set: {
-          role,
+          role: typedRole,
           active: input.active,
           updatedAt: now,
+          ...(nextInviteSentAt ? { inviteSentAt: nextInviteSentAt } : {}),
         },
       }),
     db.insert(auditLogs).values({
@@ -177,13 +357,56 @@ async function handlePOST(request: Request) {
       details: auditDetails,
       createdAt: now,
     }),
-  ]);
+  ];
+
+  if (invitePayload?.sent) {
+    batchOps.push(
+      db.insert(auditLogs).values({
+        id: crypto.randomUUID(),
+        action: "USER_WELCOME_EMAIL_SENT",
+        actorId: user.userId,
+        actorEmail: user.email,
+        details: JSON.stringify({
+          targetEmail: email,
+          provider: invitePayload.provider,
+          sentAt: now,
+        }),
+        createdAt: now,
+      }),
+    );
+  }
+
+  await db.batch(batchOps);
+
+  const firestoreWrite = await upsertFirestoreUser(
+    {
+      email,
+      role: typedRole,
+      active: input.active,
+      authProviderUid: existing?.authProviderUid ?? "",
+      legacyUserId: existing?.legacyUserId ?? "",
+      inviteSentAt: nextInviteSentAt,
+      updatedAt: now,
+      updatedByEmail: user.email,
+    },
+    idToken,
+  );
 
   if (!input.active) {
     await revokeAllSessionsForEmail(email, "ACCOUNT_DISABLED");
   }
 
-  return Response.json({ email, role, active: input.active }, { headers: NO_STORE });
+  return Response.json(
+    {
+      email,
+      role: typedRole,
+      active: input.active,
+      inviteSentAt: nextInviteSentAt || null,
+      persistedToFirestore: firestoreWrite.ok,
+      ...(invitePayload ? { invite: invitePayload } : {}),
+    },
+    { headers: NO_STORE },
+  );
 }
 
 export const GET = storageHandler(handleGET);

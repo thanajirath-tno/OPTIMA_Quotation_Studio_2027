@@ -4,6 +4,7 @@ import { appUsers, auditLogs } from "../../../../db/schema";
 import { eq } from "../../../../db/query";
 import {
   getAuthProvider,
+  getAuthProviderConfig,
   isAllowedCorporateEmail,
   isPasswordAuthConfigured,
 } from "../../../../lib/auth-provider";
@@ -12,6 +13,11 @@ import {
   revokeAllSessionsForEmail,
 } from "../../../../lib/auth-session";
 import { bootstrapAdminEmail } from "../../../../lib/authorization";
+import { getFirestoreUser } from "../../../../lib/firestore-users";
+import {
+  markSetupTokenConsumed,
+  verifyPasswordSetupToken,
+} from "../../../../lib/password-setup-tokens";
 import { clientIpFromRequest, consumeRateLimit } from "../../../../lib/rate-limit";
 import { readJsonObject, requestInputResponse } from "../../../../lib/request-input";
 
@@ -24,6 +30,24 @@ function isStrongPassword(password: string): boolean {
   return /[A-Za-z]/.test(password) && /\d/.test(password);
 }
 
+function buildResetContinueUrl(request: Request): string | undefined {
+  const configuredOrigin = getAuthProviderConfig().publicOrigin;
+  if (configuredOrigin) return `${configuredOrigin}/reset-password`;
+  try {
+    const url = new URL(request.url);
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
+    const proto = forwardedProto || url.protocol.replace(/:$/, "");
+    if (host && (proto === "https" || proto === "http")) {
+      return `${proto}://${host}/reset-password`;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return undefined;
+}
+
 async function isActiveCorporateAccount(email: string): Promise<boolean> {
   if (!isAllowedCorporateEmail(email)) return false;
   const bootstrap = bootstrapAdminEmail();
@@ -33,7 +57,23 @@ async function isActiveCorporateAccount(email: string): Promise<boolean> {
     .from(appUsers)
     .where(eq(appUsers.email, email))
     .limit(1);
-  return Boolean(entry?.active);
+  if (entry) return Boolean(entry.active);
+  const remote = await getFirestoreUser(email);
+  return Boolean(remote?.active);
+}
+
+async function isExplicitlyDisabled(email: string): Promise<boolean> {
+  const bootstrap = bootstrapAdminEmail();
+  if (bootstrap && email === bootstrap) return false;
+  const [entry] = await getDb()
+    .select()
+    .from(appUsers)
+    .where(eq(appUsers.email, email))
+    .limit(1);
+  if (entry) return !entry.active;
+  const remote = await getFirestoreUser(email);
+  if (remote) return !remote.active;
+  return false;
 }
 
 async function handlePOST(request: Request) {
@@ -85,6 +125,136 @@ async function handlePOST(request: Request) {
 
   const action = typeof input.action === "string" ? input.action : "";
   const oobCode = typeof input.oobCode === "string" ? input.oobCode.trim() : "";
+  const setupToken = typeof input.setupToken === "string" ? input.setupToken.trim() : "";
+
+  if (setupToken) {
+    const verifiedToken = await verifyPasswordSetupToken(setupToken);
+    if (!verifiedToken.ok || (await isExplicitlyDisabled(verifiedToken.email))) {
+      return NextResponse.json(
+        { code: "EXPIRED_OR_INVALID", error: "This one-time link is invalid or has expired." },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+
+    if (action === "verify") {
+      return NextResponse.json(
+        { ok: true, email: verifiedToken.email, mode: "setup" },
+        { status: 200, headers: NO_STORE },
+      );
+    }
+
+    if (action === "confirm") {
+      const newPassword = typeof input.newPassword === "string" ? input.newPassword : "";
+      if (!isStrongPassword(newPassword)) {
+        return NextResponse.json(
+          {
+            code: "WEAK_PASSWORD",
+            error:
+              "Password must be at least 10 characters and include both letters and numbers.",
+          },
+          { status: 400, headers: NO_STORE },
+        );
+      }
+
+      const provider = getAuthProvider();
+      if (!provider.provisionOrSetUserPassword) {
+        return NextResponse.json(
+          {
+            code: "PROVIDER_UNAVAILABLE",
+            error: "Password setup provider is unavailable.",
+          },
+          { status: 503, headers: NO_STORE },
+        );
+      }
+
+      const setupResult = await provider.provisionOrSetUserPassword(
+        verifiedToken.email,
+        newPassword,
+        buildResetContinueUrl(request),
+      );
+      if (!setupResult.ok) {
+        if (setupResult.code === "WEAK_PASSWORD") {
+          return NextResponse.json(
+            {
+              code: "WEAK_PASSWORD",
+              error: "Password does not meet security requirements.",
+            },
+            { status: 400, headers: NO_STORE },
+          );
+        }
+        if (setupResult.code === "ACCOUNT_ALREADY_EXISTS_RESET_SENT") {
+          return NextResponse.json(
+            {
+              code: "ACCOUNT_ALREADY_EXISTS_RESET_SENT",
+              error:
+                "This account already exists. A fresh password reset link has been sent to your email.",
+            },
+            { status: 409, headers: NO_STORE },
+          );
+        }
+        return NextResponse.json(
+          {
+            code: setupResult.code,
+            error:
+              setupResult.code === "EMAIL_PASSWORD_DISABLED"
+                ? "Email/Password sign-in is not enabled in Firebase Authentication yet."
+                : "Authentication service is temporarily unavailable.",
+          },
+          { status: 503, headers: NO_STORE },
+        );
+      }
+
+      await markSetupTokenConsumed(verifiedToken.tokenHash, verifiedToken.email);
+      await revokeAllSessionsForEmail(verifiedToken.email, "PASSWORD_SETUP");
+
+      const now = new Date().toISOString();
+      const db = getDb();
+      const [localRow] = await db
+        .select()
+        .from(appUsers)
+        .where(eq(appUsers.email, verifiedToken.email))
+        .limit(1);
+
+      await db.batch([
+        db
+          .insert(appUsers)
+          .values({
+            ...(localRow ?? {}),
+            email: verifiedToken.email,
+            role: localRow?.role ?? verifiedToken.role,
+            active: localRow?.active ?? true,
+            updatedAt: now,
+            ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
+          })
+          .onConflictDoUpdate({
+            target: appUsers.email,
+            set: {
+              ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
+              updatedAt: now,
+            },
+          }),
+        db.insert(auditLogs).values({
+          id: crypto.randomUUID(),
+          action: "USER_PASSWORD_SETUP_COMPLETED",
+          actorId: setupResult.uid ?? verifiedToken.email,
+          actorEmail: verifiedToken.email,
+          details: JSON.stringify({
+            email: verifiedToken.email,
+            providerAccountCreated: setupResult.created,
+          }),
+          createdAt: now,
+        }),
+      ]);
+
+      return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
+    }
+
+    return NextResponse.json(
+      { error: "Invalid action" },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
   if (!oobCode || oobCode.length > 512) {
     return NextResponse.json(
       { code: "EXPIRED_OR_INVALID", error: "This one-time link is invalid or has expired." },

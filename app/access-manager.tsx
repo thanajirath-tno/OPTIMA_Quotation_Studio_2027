@@ -2,8 +2,19 @@
 import BackupRestore from "./backup-restore";
 import BackupDownload from "./backup-download";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Mail, Pencil, Search, ShieldCheck, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Mail,
+  Pencil,
+  Search,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { readApiJson } from "../lib/api-read";
+import { getFirebaseAuthClient } from "../lib/firebase-client";
 
 type IdentityConflict = {
   attemptedUid: string;
@@ -21,6 +32,40 @@ type UserEntry = {
   identityConflict?: IdentityConflict | null;
 };
 
+type MailProviderInfo = {
+  configured: boolean;
+  provider: "resend" | "smtp" | "none";
+  fromAddress?: string;
+};
+
+type InvitePreviewState = {
+  email: string;
+  setupUrl: string;
+  subject: string;
+  html: string;
+  provider: "resend" | "smtp" | "none";
+  error?: string;
+};
+
+async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
+  if (typeof window === "undefined" || window.location.hostname === "qa.invalid") {
+    return {};
+  }
+  try {
+    const auth = getFirebaseAuthClient();
+    if (!auth.currentUser && typeof auth.authStateReady === "function") {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 450)),
+      ]);
+    }
+    const token = await auth.currentUser?.getIdToken();
+    return token ? { "X-Firebase-Id-Token": token } : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function AccessManager({
   lang,
   email: currentEmail = "",
@@ -35,12 +80,16 @@ export default function AccessManager({
   const th = lang === "th";
   const [users, setUsers] = useState<UserEntry[]>([]);
   const [providerConfigured, setProviderConfigured] = useState<boolean>(true);
+  const [mailProvider, setMailProvider] = useState<MailProviderInfo | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserEntry["role"]>("USER");
+  const [sendWelcomeOnAdd, setSendWelcomeOnAdd] = useState(true);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<UserEntry | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [invitingEmail, setInvitingEmail] = useState("");
+  const [invitePreview, setInvitePreview] = useState<InvitePreviewState | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("");
@@ -69,16 +118,20 @@ export default function AccessManager({
     }
   }, [editing?.email]);
 
-  async function load() {
+  async function load(showSpinner = true) {
     const id = ++generation.current;
-    setLoading(true);
-    setLoadError("");
+    if (showSpinner) {
+      setLoading(true);
+      setLoadError("");
+    }
     try {
+      const fbHeaders = await getFirebaseAuthHeaders();
       const { response, data } = await readApiJson<{
         users?: UserEntry[];
         providerConfigured?: boolean;
+        mailProvider?: MailProviderInfo;
         error?: string;
-      }>("/api/users");
+      }>("/api/users", undefined, Object.keys(fbHeaders).length ? fbHeaders : undefined);
       if (
         !response.ok ||
         !Array.isArray(data.users) ||
@@ -98,6 +151,9 @@ export default function AccessManager({
         if (typeof data.providerConfigured === "boolean") {
           setProviderConfigured(data.providerConfigured);
         }
+        if (data.mailProvider) {
+          setMailProvider(data.mailProvider);
+        }
       }
     } catch (e) {
       if (mounted.current && id === generation.current) {
@@ -110,11 +166,18 @@ export default function AccessManager({
 
   useEffect(() => {
     mounted.current = true;
-    void load();
+    const genRef = generation;
+    const timer = window.setTimeout(() => {
+      if (mounted.current) {
+        void load(false);
+      }
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       mounted.current = false;
-      generation.current++;
+      genRef.current++;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const protectedUser = (u: UserEntry) =>
@@ -135,6 +198,18 @@ export default function AccessManager({
     });
   }
 
+  async function copySetupLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => {
+        if (mounted.current) setCopiedLink(false);
+      }, 2400);
+    } catch {
+      // Fallback: user can select text from the readonly input
+    }
+  }
+
   async function save(entry: UserEntry, adding = false) {
     if (busy || loading || loadError) return;
     const normalized = entry.email.trim().toLowerCase();
@@ -150,16 +225,36 @@ export default function AccessManager({
     setError("");
     setStatus("");
     try {
+      const fbHeaders = await getFirebaseAuthHeaders();
+      const payload = adding
+        ? {
+            email: normalized,
+            role: entry.role,
+            active: entry.active,
+            sendInvite: sendWelcomeOnAdd,
+          }
+        : {
+            email: normalized,
+            role: entry.role,
+            active: entry.active,
+          };
       const r = await fetch("/api/users", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: normalized,
-          role: entry.role,
-          active: entry.active,
-        }),
+        headers: { "Content-Type": "application/json", ...fbHeaders },
+        body: JSON.stringify(payload),
       });
-      const data = (await r.json()) as { error?: string };
+      const data = (await r.json()) as {
+        error?: string;
+        inviteSentAt?: string | null;
+        invite?: {
+          sent: boolean;
+          provider: "resend" | "smtp" | "none";
+          inviteSentAt?: string | null;
+          setupUrl?: string;
+          emailPreview?: { subject: string; html: string; text: string };
+          error?: string;
+        };
+      };
       if (!r.ok) throw Error(data.error || "Unable to save access");
       // The successful write is authoritative. A separate list refresh must not report it as a failed save.
       if (!mounted.current) return;
@@ -170,6 +265,8 @@ export default function AccessManager({
           email: normalized,
           role: entry.role,
           active: entry.active,
+          inviteSentAt:
+            data.invite?.inviteSentAt ?? data.inviteSentAt ?? prevRow?.inviteSentAt ?? null,
         };
         return [...previous.filter((u) => u.email !== normalized), updated].sort((a, b) =>
           a.email.localeCompare(b.email),
@@ -181,7 +278,35 @@ export default function AccessManager({
       } else {
         cancel();
       }
-      setStatus((th ? "บันทึกสิทธิ์แล้ว: " : "Access saved: ") + normalized);
+
+      if (adding && data.invite) {
+        if (data.invite.sent) {
+          setStatus(
+            (th
+              ? "เพิ่มผู้ใช้และส่งอีเมลต้อนรับพร้อมลิงก์ตั้งรหัสผ่านแล้ว: "
+              : "User added and welcome email sent: ") + normalized,
+          );
+        } else if (data.invite.setupUrl && data.invite.emailPreview) {
+          setCopiedLink(false);
+          setInvitePreview({
+            email: normalized,
+            setupUrl: data.invite.setupUrl,
+            subject: data.invite.emailPreview.subject,
+            html: data.invite.emailPreview.html,
+            provider: data.invite.provider,
+            error: data.invite.error,
+          });
+          setStatus(
+            (th
+              ? "เพิ่มผู้ใช้และสร้างลิงก์ตั้งรหัสผ่านแล้ว: "
+              : "User added and password setup link generated: ") + normalized,
+          );
+        } else {
+          setStatus((th ? "บันทึกสิทธิ์แล้ว: " : "Access saved: ") + normalized);
+        }
+      } else {
+        setStatus((th ? "บันทึกสิทธิ์แล้ว: " : "Access saved: ") + normalized);
+      }
     } catch (e) {
       if (mounted.current) {
         setError(e instanceof Error ? e.message : "Unable to save access");
@@ -197,14 +322,19 @@ export default function AccessManager({
     setError("");
     setStatus("");
     try {
+      const fbHeaders = await getFirebaseAuthHeaders();
       const response = await fetch("/api/users/invite", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...fbHeaders },
         body: JSON.stringify({ email: targetEmail }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         inviteSentAt?: string;
+        sent?: boolean;
+        provider?: "resend" | "smtp" | "none";
+        setupUrl?: string;
+        emailPreview?: { subject: string; html: string; text: string };
         mode?: "admin_provisioned" | "reset_only";
       };
       if (!response.ok) {
@@ -223,14 +353,27 @@ export default function AccessManager({
             : row,
         ),
       );
-      setStatus(
-        data.mode === "reset_only"
-          ? th
-            ? `ส่งลิงก์ตั้งรหัสผ่านแล้ว: ${targetEmail} (หากเป็นพนักงานใหม่ ให้เพิ่มอีเมลใน Firebase Console -> Authentication -> Users ก่อน)`
-            : `Password setup link sent: ${targetEmail} (for brand-new staff, add their email in Firebase Console -> Authentication -> Users first)`
-          : (th ? "ส่งลิงก์ตั้งรหัสผ่านแล้ว: " : "Password setup invite sent: ") +
-              targetEmail,
-      );
+      if (data.sent === false && data.setupUrl && data.emailPreview) {
+        setCopiedLink(false);
+        setInvitePreview({
+          email: targetEmail,
+          setupUrl: data.setupUrl,
+          subject: data.emailPreview.subject,
+          html: data.emailPreview.html,
+          provider: data.provider ?? "none",
+          error: data.error,
+        });
+        setStatus(
+          (th
+            ? "สร้างลิงก์ตั้งรหัสผ่านและตัวอย่างอีเมลแล้ว: "
+            : "Password setup link ready to share: ") + targetEmail,
+        );
+      } else {
+        setStatus(
+          (th ? "ส่งอีเมลต้อนรับพร้อมลิงก์ตั้งรหัสผ่านแล้ว: " : "Password setup invite sent: ") +
+            targetEmail,
+        );
+      }
     } catch (e) {
       if (mounted.current) {
         setError(
@@ -276,8 +419,8 @@ export default function AccessManager({
             <h2>{th ? "ผู้ใช้และสิทธิ์การใช้งาน" : "Users and access"}</h2>
             <p>
               {th
-                ? "จัดการผู้ใช้ @optima-training.com ส่งลิงก์ตั้งรหัสผ่าน และแก้ไขสิทธิ์ได้จากแต่ละรายการ"
-                : "Manage @optima-training.com users, send password setup links, and edit access directly in each entry."}
+                ? "จัดการผู้ใช้ @optima-training.com ส่งอีเมลเชิญพร้อมลิงก์ตั้งรหัสผ่าน และแก้ไขสิทธิ์ได้จากแต่ละรายการ"
+                : "Manage @optima-training.com users, send branded password setup emails, and edit access directly in each entry."}
             </p>
           </div>
           <span className="access-count">
@@ -336,6 +479,24 @@ export default function AccessManager({
           >
             {th ? "เพิ่มผู้ใช้" : "Add user"}
           </button>
+          <label className="access-invite-toggle">
+            <input
+              type="checkbox"
+              checked={sendWelcomeOnAdd}
+              disabled={busy || !!editing}
+              onChange={(e) => setSendWelcomeOnAdd(e.target.checked)}
+            />
+            <span>
+              {th
+                ? "ส่งอีเมลต้อนรับพร้อมลิงก์ตั้งรหัสผ่านอัตโนมัติ (ไทย/อังกฤษ)"
+                : "Automatically send bilingual welcome email with password setup link"}
+              {mailProvider && !mailProvider.configured
+                ? th
+                  ? " — แสดงตัวอย่างอีเมลและลิงก์ให้คัดลอกเมื่อยังไม่ได้ตั้งค่า SMTP/Resend"
+                  : " — opens preview & copy link until SMTP/Resend is configured"
+                : ""}
+            </span>
+          </label>
         </form>
         <div className="access-toolbar">
           <label className="access-search">
@@ -531,8 +692,8 @@ export default function AccessManager({
                         title={
                           providerConfigured
                             ? th
-                              ? "ส่งลิงก์ตั้งรหัสผ่านทางอีเมล"
-                              : "Send password setup email"
+                              ? "ส่งอีเมลต้อนรับพร้อมลิงก์ตั้งรหัสผ่าน"
+                              : "Send welcome email with password setup link"
                             : th
                               ? "ยังไม่ได้ตั้งค่าผู้ให้บริการยืนยันตัวตน"
                               : "Identity provider not configured yet"
@@ -591,6 +752,92 @@ export default function AccessManager({
           </p>
         )}
       </section>
+
+      {invitePreview && (
+        <div
+          className="access-invite-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="access-invite-modal-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setInvitePreview(null);
+          }}
+        >
+          <div className="access-invite-modal">
+            <div className="access-invite-modal-head">
+              <div>
+                <h3 id="access-invite-modal-title">
+                  {th
+                    ? "ลิงก์ตั้งรหัสผ่านและตัวอย่างอีเมลต้อนรับ"
+                    : "Password setup link & welcome email preview"}
+                </h3>
+                <p>
+                  {th
+                    ? `สำหรับ ${invitePreview.email} — ลิงก์แบบใช้ครั้งเดียว มีอายุ 24 ชั่วโมง`
+                    : `For ${invitePreview.email} — one-time setup link valid for 24 hours`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button small"
+                aria-label={th ? "ปิดหน้าต่าง" : "Close preview"}
+                onClick={() => setInvitePreview(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="access-invite-notice">
+              {invitePreview.provider === "none"
+                ? th
+                  ? "ยังไม่ได้ตั้งค่าการส่งอีเมลอัตโนมัติ (RESEND_API_KEY หรือ SMTP_HOST) คุณสามารถคัดลอกลิงก์ด้านล่างส่งให้พนักงานได้ทันที หรือเพิ่มค่า env บนเซิร์ฟเวอร์เพื่อให้ระบบส่งอีเมลฉบับนี้อัตโนมัติ"
+                  : "Automatic email delivery is not configured yet (set RESEND_API_KEY or SMTP_HOST on the server). You can copy the one-time setup link below to share right now."
+                : th
+                  ? `ส่งอีเมลผ่าน ${invitePreview.provider.toUpperCase()} ไม่สำเร็จ (${invitePreview.error || "ตรวจสอบการตั้งค่า"}) กรุณาคัดลอกลิงก์ด้านล่างให้พนักงานแทนชั่วคราว`
+                  : `Email delivery via ${invitePreview.provider.toUpperCase()} failed (${invitePreview.error || "check provider settings"}). You can copy the setup link below directly.`}
+            </p>
+            <div className="access-invite-link-row">
+              <input
+                type="text"
+                readOnly
+                value={invitePreview.setupUrl}
+                aria-label={th ? "ลิงก์ตั้งรหัสผ่าน" : "Password setup link"}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void copySetupLink(invitePreview.setupUrl)}
+              >
+                {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+                <span>
+                  {copiedLink
+                    ? th
+                      ? "คัดลอกแล้ว"
+                      : "Copied"
+                    : th
+                      ? "คัดลอกลิงก์"
+                      : "Copy link"}
+                </span>
+              </button>
+            </div>
+            <div className="access-invite-preview-meta">
+              <strong>{th ? "หัวข้ออีเมล:" : "Subject:"}</strong>{" "}
+              <span>{invitePreview.subject}</span>
+            </div>
+            <iframe
+              className="access-invite-preview-frame"
+              title={
+                th
+                  ? "ตัวอย่างอีเมลต้อนรับ OPTIMA Quotation Studio"
+                  : "OPTIMA Quotation Studio welcome email preview"
+              }
+              sandbox=""
+              srcDoc={invitePreview.html}
+            />
+          </div>
+        </div>
+      )}
+
       <section hidden={section === "users"} id="settings-4" className="panel form-section">
         <h2>{th ? "สำรองและกู้คืนข้อมูล" : "Backup and restore"}</h2>
         <BackupDownload lang={lang} />

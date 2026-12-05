@@ -6,7 +6,10 @@ import Link from "next/link";
 const copy = {
   th: {
     title: "ตั้งรหัสผ่านใหม่",
+    setupTitle: "ตั้งรหัสผ่านเพื่อเริ่มใช้งาน",
     description: "กรอกรหัสผ่านใหม่ของคุณสำหรับเข้าใช้งาน OPTIMA Quotation Studio",
+    setupDescription:
+      "ยินดีต้อนรับสู่ OPTIMA Quotation Studio กรุณากำหนดรหัสผ่านส่วนตัวของคุณเพื่อเริ่มเข้าใช้งาน",
     verifying: "กำลังตรวจสอบลิงก์แบบใช้ครั้งเดียว…",
     invalidLink:
       "ลิงก์นี้ไม่ถูกต้อง หมดอายุ หรือถูกใช้งานไปแล้ว กรุณาขอลิงก์ใหม่จากหน้าเข้าสู่ระบบหรือติดต่อผู้ดูแลระบบ",
@@ -20,6 +23,8 @@ const copy = {
     saving: "กำลังบันทึก…",
     mismatch: "รหัสผ่านทั้งสองช่องไม่ตรงกัน",
     weak: "รหัสผ่านต้องมีอย่างน้อย 10 ตัวอักษร พร้อมทั้งตัวอักษรและตัวเลข",
+    alreadyExistsResetSent:
+      "บัญชีนี้ถูกตั้งค่าไว้แล้ว ระบบได้ส่งอีเมลรีเซ็ตรหัสผ่านฉบับใหม่ไปยังกล่องจดหมายของคุณแล้ว กรุณาตรวจสอบอีเมลเพื่อตั้งรหัสผ่านใหม่",
     successTitle: "ตั้งรหัสผ่านเรียบร้อยแล้ว",
     successMessage:
       "คุณสามารถกลับไปหน้าเข้าสู่ระบบเพื่อลงชื่อเข้าใช้งานด้วยอีเมลและรหัสผ่านใหม่ได้ทันที",
@@ -28,8 +33,11 @@ const copy = {
   },
   en: {
     title: "Set new password",
+    setupTitle: "Create your password",
     description:
       "Choose a new password for signing in to OPTIMA Quotation Studio.",
+    setupDescription:
+      "Welcome to OPTIMA Quotation Studio. Choose your personal password to activate your account.",
     verifying: "Verifying one-time link…",
     invalidLink:
       "This one-time link is invalid, expired, or has already been used. Request a new link from the sign-in screen or contact your administrator.",
@@ -43,6 +51,8 @@ const copy = {
     saving: "Saving…",
     mismatch: "Passwords do not match.",
     weak: "Password must be at least 10 characters and include both letters and numbers.",
+    alreadyExistsResetSent:
+      "This account is already set up. A fresh password reset email has been sent to your inbox — please open that link to choose a new password.",
     successTitle: "Password updated",
     successMessage:
       "You can now return to the sign-in screen and log in with your email and new password.",
@@ -53,14 +63,18 @@ const copy = {
 
 export default function ResetPasswordClient({
   oobCode,
+  setupToken = "",
   providerConfigured,
 }: {
   oobCode: string;
+  setupToken?: string;
   providerConfigured: boolean;
 }) {
+  const hasToken = Boolean(oobCode || setupToken);
+  const isSetupFlow = Boolean(setupToken && !oobCode);
   const [lang, setLang] = useState<keyof typeof copy>("th");
   const [phase, setPhase] = useState<"verifying" | "ready" | "invalid" | "done">(
-    !providerConfigured || !oobCode ? "invalid" : "verifying",
+    !providerConfigured || !hasToken ? "invalid" : "verifying",
   );
   const [verifiedEmail, setVerifiedEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -70,7 +84,7 @@ export default function ResetPasswordClient({
   const t = copy[lang];
 
   useEffect(() => {
-    if (!providerConfigured || !oobCode) {
+    if (!providerConfigured || !hasToken) {
       return;
     }
     let cancelled = false;
@@ -79,7 +93,11 @@ export default function ResetPasswordClient({
         const res = await fetch("/api/auth/reset-password", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "verify", oobCode }),
+          body: JSON.stringify({
+            action: "verify",
+            ...(oobCode ? { oobCode } : {}),
+            ...(setupToken ? { setupToken } : {}),
+          }),
         });
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -99,7 +117,7 @@ export default function ResetPasswordClient({
     return () => {
       cancelled = true;
     };
-  }, [oobCode, providerConfigured]);
+  }, [hasToken, oobCode, providerConfigured, setupToken]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,11 +141,17 @@ export default function ResetPasswordClient({
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm", oobCode, newPassword }),
+        body: JSON.stringify({
+          action: "confirm",
+          ...(oobCode ? { oobCode } : {}),
+          ...(setupToken ? { setupToken } : {}),
+          newPassword,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         code?: string;
+        error?: string;
       };
       if (res.ok && data.ok) {
         setNewPassword("");
@@ -137,6 +161,10 @@ export default function ResetPasswordClient({
       }
       if (data.code === "WEAK_PASSWORD") {
         setError(t.weak);
+        return;
+      }
+      if (data.code === "ACCOUNT_ALREADY_EXISTS_RESET_SENT") {
+        setError(t.alreadyExistsResetSent);
         return;
       }
       setPhase("invalid");
@@ -196,10 +224,18 @@ export default function ResetPasswordClient({
           />
           <div className="qs-sign-in-card">
             <h1 id="qs-reset-title">
-              {phase === "done" ? t.successTitle : t.title}
+              {phase === "done"
+                ? t.successTitle
+                : isSetupFlow
+                  ? t.setupTitle
+                  : t.title}
             </h1>
             <p className="qs-description">
-              {phase === "done" ? t.successMessage : t.description}
+              {phase === "done"
+                ? t.successMessage
+                : isSetupFlow
+                  ? t.setupDescription
+                  : t.description}
             </p>
 
             {!providerConfigured && (

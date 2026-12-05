@@ -121,6 +121,7 @@ async function handlePOST(request: Request) {
     email: providerResult.email,
     authUid: providerResult.uid,
     displayName: providerResult.displayName,
+    idToken: providerResult.idToken,
   });
 
   if (!linked.ok) {

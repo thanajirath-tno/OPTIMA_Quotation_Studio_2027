@@ -292,6 +292,108 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AppUser": {
+      "title": "AppUser",
+      "description": "Authorized OPTIMA Quotation Studio user directory record persisted permanently in Firestore.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Normalized corporate email address (@optima-training.com), immutable.",
+          "maxLength": 254,
+          "pattern": "^[a-z0-9._%+\\-]+@optima-training\\.com$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Assigned RBAC role.",
+          "enum": ["ADMIN", "USER"]
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the account is enabled."
+        },
+        "authProviderUid": {
+          "type": "string",
+          "description": "Linked Firebase Authentication UID (empty until first sign-in or provisioning).",
+          "maxLength": 128
+        },
+        "legacyUserId": {
+          "type": "string",
+          "description": "Preserved legacy user ID for historical documents and audit logs.",
+          "maxLength": 128
+        },
+        "inviteSentAt": {
+          "type": "string",
+          "description": "ISO timestamp when the latest welcome/password setup email was dispatched.",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of the latest directory update.",
+          "maxLength": 64
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "description": "Administrator email that created or updated this record.",
+          "maxLength": 254
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "active",
+        "authProviderUid",
+        "legacyUserId",
+        "inviteSentAt",
+        "updatedAt",
+        "updatedByEmail"
+      ]
+    },
+    "PasswordSetupToken": {
+      "title": "PasswordSetupToken",
+      "description": "Hashed single-use password setup invitation metadata (raw token is never persisted).",
+      "type": "object",
+      "properties": {
+        "tokenHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the one-time setup token.",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Target corporate email address.",
+          "maxLength": 254
+        },
+        "createdByEmail": {
+          "type": "string",
+          "description": "Administrator who issued the invitation.",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when token was issued.",
+          "maxLength": 64
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "ISO timestamp when token expires (24 hours).",
+          "maxLength": 64
+        },
+        "usedAt": {
+          "type": "string",
+          "description": "ISO timestamp when redeemed, or empty string if unused.",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "tokenHash",
+        "email",
+        "createdByEmail",
+        "createdAt",
+        "expiresAt",
+        "usedAt"
+      ]
     }
   },
   "firestore": {
@@ -300,6 +402,18 @@
         "$ref": "#/entities/WorkspaceDraft"
       },
       "description": "Owner-isolated periodic auto-save snapshots for OPTIMA Quotation Studio document forms."
+    },
+    "/app_users/{emailId}": {
+      "schema": {
+        "$ref": "#/entities/AppUser"
+      },
+      "description": "Durable corporate user directory and RBAC access list."
+    },
+    "/password_setup_tokens/{tokenHash}": {
+      "schema": {
+        "$ref": "#/entities/PasswordSetupToken"
+      },
+      "description": "Admin-issued hashed single-use password setup token audit records."
     }
   }
 }
