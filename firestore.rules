@@ -1,10 +1,210 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // OPTIMA Quotation Studio stores business documents and user access in its
-    // existing storage layer, not Firestore. Lock down Firestore completely.
+    // Global Safety Net: default deny everything unless explicitly allowed below.
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives (Phase 3) ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidDraftItem(item) {
+      return item is map
+        && item.keys().hasAll([
+          'id', 'mode', 'category', 'description', 'details',
+          'qty', 'unit', 'unitPrice', 'discount', 'amount', 'quantityText'
+        ])
+        && item.keys().hasOnly([
+          'id', 'mode', 'category', 'description', 'details',
+          'qty', 'unit', 'unitPrice', 'discount', 'amount', 'quantityText',
+          'amountDisplay', 'discountPrecision', 'netUnitPrice'
+        ])
+        && isBoundedString(item.id, 128)
+        && item.mode in ['QUANTITY', 'AMOUNT', 'TEXT']
+        && isBoundedString(item.category, 200)
+        && isBoundedString(item.description, 5000)
+        && isBoundedString(item.details, 5000)
+        && item.qty is number && item.qty >= 0
+        && isBoundedString(item.unit, 100)
+        && item.unitPrice is number && item.unitPrice >= 0
+        && item.discount is number && item.discount >= 0 && item.discount <= 100
+        && item.amount is number && item.amount >= 0
+        && isBoundedString(item.quantityText, 200)
+        && (!('amountDisplay' in item) || item.amountDisplay in ['OFFERED', 'INCLUDED'])
+        && (!('discountPrecision' in item) || item.discountPrecision == 6)
+        && (!('netUnitPrice' in item) || (item.netUnitPrice is number && item.netUnitPrice >= 0));
+    }
+
+    function isValidItemsList(items) {
+      return items is list
+        && items.size() <= 100
+        && (
+          items.size() == 0
+          || (isValidDraftItem(items[0]) && isValidDraftItem(items[items.size() - 1]))
+        );
+    }
+
+    function draftMutableFields() {
+      return [
+        'documentType', 'documentId', 'documentNo', 'documentStatus', 'lang',
+        'issueDate', 'validUntil', 'dueDate', 'paymentDate',
+        'currency', 'priceMode', 'vatRate', 'documentDiscount', 'withholdingTaxRate',
+        'programTitle', 'projectCode', 'clientPo', 'clientBranch',
+        'relatedQuotationId', 'relatedQuotationNo', 'relatedInvoiceNo',
+        'paymentMethod', 'paymentReference',
+        'clientCompany', 'clientAddress', 'clientTaxId',
+        'contactName', 'contactPhone', 'contactEmail',
+        'issuerName', 'issuerPosition', 'issuerPhone', 'issuerEmail',
+        'paymentTerms', 'notes',
+        'optimaSignatoryName', 'optimaSignatoryPosition',
+        'clientSignatoryName', 'clientSignatoryPosition',
+        'signatureKey', 'signatureScale',
+        'showDiscount', 'discountPresentation', 'hiddenDiscountAmount',
+        'items', 'updatedAt'
+      ];
+    }
+
+    function draftAllFields() {
+      return [
+        'ownerId', 'createdAt',
+        'documentType', 'documentId', 'documentNo', 'documentStatus', 'lang',
+        'issueDate', 'validUntil', 'dueDate', 'paymentDate',
+        'currency', 'priceMode', 'vatRate', 'documentDiscount', 'withholdingTaxRate',
+        'programTitle', 'projectCode', 'clientPo', 'clientBranch',
+        'relatedQuotationId', 'relatedQuotationNo', 'relatedInvoiceNo',
+        'paymentMethod', 'paymentReference',
+        'clientCompany', 'clientAddress', 'clientTaxId',
+        'contactName', 'contactPhone', 'contactEmail',
+        'issuerName', 'issuerPosition', 'issuerPhone', 'issuerEmail',
+        'paymentTerms', 'notes',
+        'optimaSignatoryName', 'optimaSignatoryPosition',
+        'clientSignatoryName', 'clientSignatoryPosition',
+        'signatureKey', 'signatureScale',
+        'showDiscount', 'discountPresentation', 'hiddenDiscountAmount',
+        'items', 'updatedAt'
+      ];
+    }
+
+    // --- Entity Validation Blueprint (Pillar 2) ---
+    function isValidWorkspaceDraft(data) {
+      return data.keys().hasAll(draftAllFields())
+        && data.keys().hasOnly(draftAllFields())
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.documentType in ['QUOTATION', 'INVOICE', 'RECEIPT']
+        && isBoundedString(data.documentId, 128)
+        && isBoundedString(data.documentNo, 100)
+        && data.documentStatus in ['DRAFT', 'ISSUED', 'PAID']
+        && data.lang in ['th', 'en']
+        && isBoundedString(data.issueDate, 32)
+        && isBoundedString(data.validUntil, 32)
+        && isBoundedString(data.dueDate, 32)
+        && isBoundedString(data.paymentDate, 32)
+        && data.currency in ['THB', 'USD', 'SGD']
+        && data.priceMode in ['EXCLUDE', 'INCLUDE']
+        && data.vatRate is number && data.vatRate >= 0 && data.vatRate <= 100
+        && data.documentDiscount is number && data.documentDiscount >= 0 && data.documentDiscount <= 1000000000
+        && data.withholdingTaxRate is number && (data.withholdingTaxRate == 0 || data.withholdingTaxRate == 3)
+        && isBoundedString(data.programTitle, 5000)
+        && isBoundedString(data.projectCode, 120)
+        && isBoundedString(data.clientPo, 220)
+        && isBoundedString(data.clientBranch, 120)
+        && isBoundedString(data.relatedQuotationId, 128)
+        && isBoundedString(data.relatedQuotationNo, 100)
+        && isBoundedString(data.relatedInvoiceNo, 100)
+        && isBoundedString(data.paymentMethod, 200)
+        && isBoundedString(data.paymentReference, 200)
+        && isBoundedString(data.clientCompany, 500)
+        && isBoundedString(data.clientAddress, 2000)
+        && isBoundedString(data.clientTaxId, 100)
+        && isBoundedString(data.contactName, 200)
+        && isBoundedString(data.contactPhone, 100)
+        && isBoundedString(data.contactEmail, 254)
+        && isBoundedString(data.issuerName, 200)
+        && isBoundedString(data.issuerPosition, 200)
+        && isBoundedString(data.issuerPhone, 100)
+        && isBoundedString(data.issuerEmail, 254)
+        && isBoundedString(data.paymentTerms, 20000)
+        && isBoundedString(data.notes, 20000)
+        && isBoundedString(data.optimaSignatoryName, 200)
+        && isBoundedString(data.optimaSignatoryPosition, 200)
+        && isBoundedString(data.clientSignatoryName, 200)
+        && isBoundedString(data.clientSignatoryPosition, 200)
+        && isBoundedString(data.signatureKey, 128)
+        && data.signatureScale is number && data.signatureScale >= 50 && data.signatureScale <= 200
+        && data.showDiscount is bool
+        && data.discountPresentation in ['PERCENT', 'PRICES']
+        && data.hiddenDiscountAmount in ['GROSS', 'NET']
+        && isValidItemsList(data.items)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Owner-Isolated Periodic Auto-Save Collection ---
+    match /users/{userId}/autosaves/{draftId} {
+      // Pillar 6 (PII Isolation) + Pillar 3 (Path Hardening): only verified owner may read own draft.
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(draftId)
+        && (resource == null || resource.data.ownerId == request.auth.uid);
+
+      // Pillar 8 (Secure List Queries): explicitly enforce resource.data.ownerId == request.auth.uid.
+      allow list: if isOwner(userId)
+        && isValidId(userId)
+        && resource.data.ownerId == request.auth.uid;
+
+      // Pillar 2 + Pillar 3 + Temporal Integrity: strict create blueprint.
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(draftId)
+        && isValidWorkspaceDraft(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Pillar 2 + Action-Based Update + Immortal Fields + Temporal Integrity.
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(draftId)
+        && isValidWorkspaceDraft(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(draftMutableFields());
+
+      // Only the verified owner may delete their own auto-save draft.
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(draftId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }

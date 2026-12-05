@@ -1,7 +1,10 @@
 "use client";
 
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
+import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Check, Cloud, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
+import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
+import { getFirebaseAuthClient, testFirestoreConnection } from "../lib/firebase-client";
+import { draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
 import { calculateLineGross, calculateLineAmount, reverseDiscountPercent, roundMoney, calculatePricing, isComplimentary, complimentaryLabel, type PricingSummary } from "../lib/pricing";
 import { composeDocumentNumber, documentNumberSuffix, documentPrefix, documentYearMonth, validDocumentNumber } from "../lib/document-number";
 import {CompactItem, EditorNavigation, FoldSection, type EditorStage} from "./workspace-ui";
@@ -517,6 +520,182 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       setStatus(state.lang === "th" ? "เบราว์เซอร์สำรองฉบับร่างได้ไม่ครบ กรุณาบันทึกเอกสารก่อนรีเฟรชหรือปิดหน้า" : "Browser draft backup is incomplete. Save your documents before refreshing or closing this page.");
     }
   }, [state, draftRevision, storageKey, user.email]);
+
+  // --- Periodic Firestore Auto-Save ---
+  const [firestoreUid, setFirestoreUid] = useState<string | null>(null);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [autoSaveFeedback, setAutoSaveFeedback] = useState<"hidden" | "saving" | "completed">("hidden");
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [autoSaveMode, setAutoSaveMode] = useState<"firestore" | "local" | null>(null);
+  const firestoreExistsRef = useRef<Record<string, boolean>>({});
+  const firestoreFingerprintRef = useRef<Record<string, string>>({});
+  const autoSaveInFlightRef = useRef(false);
+  const hydratedRemoteDraftsRef = useRef<Set<string>>(new Set());
+  const autoSaveFeedbackTimerRef = useRef<number | null>(null);
+
+  const clearAutoSaveFeedbackTimer = useCallback(() => {
+    if (autoSaveFeedbackTimerRef.current !== null) {
+      window.clearTimeout(autoSaveFeedbackTimerRef.current);
+      autoSaveFeedbackTimerRef.current = null;
+    }
+  }, []);
+
+  const flashAutoSaveCompleted = useCallback(() => {
+    clearAutoSaveFeedbackTimer();
+    setAutoSaveFeedback("completed");
+    autoSaveFeedbackTimerRef.current = window.setTimeout(() => {
+      autoSaveFeedbackTimerRef.current = null;
+      setAutoSaveFeedback("hidden");
+    }, 2_400);
+  }, [clearAutoSaveFeedbackTimer]);
+
+  useEffect(() => clearAutoSaveFeedbackTimer, [clearAutoSaveFeedbackTimer]);
+
+  useEffect(() => {
+    void testFirestoreConnection();
+    const auth = getFirebaseAuthClient();
+    const expectedEmail = user.email.trim().toLowerCase();
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) {
+        setFirestoreUid(null);
+        return;
+      }
+      const fbEmail = fbUser.email?.trim().toLowerCase() ?? "";
+      if (fbEmail && fbEmail !== expectedEmail) {
+        setFirestoreUid(null);
+        void firebaseSignOut(auth).catch(() => {});
+        return;
+      }
+      setFirestoreUid(fbUser.emailVerified ? fbUser.uid : null);
+    });
+    return () => unsubscribe();
+  }, [user.email]);
+
+  useEffect(() => {
+    if (!firestoreUid || view !== "builder" || state.historyVersion || state.cancelled) return;
+    const draftId = draftDocIdFor(state.documentType, state.id);
+    const cacheKey = `${firestoreUid}:${draftId}`;
+    if (hydratedRemoteDraftsRef.current.has(cacheKey)) return;
+    hydratedRemoteDraftsRef.current.add(cacheKey);
+    let active = true;
+    void loadDraftFromFirestore(firestoreUid, draftId)
+      .then((loaded) => {
+        if (!active || !loaded.exists) return;
+        firestoreExistsRef.current[draftId] = true;
+        if (loaded.fingerprint) firestoreFingerprintRef.current[draftId] = loaded.fingerprint;
+        if (loaded.updatedAtMs) {
+          setLastSavedAt(loaded.updatedAtMs);
+          setAutoSaveMode("firestore");
+          setAutoSaveStatus("saved");
+        }
+        const current = activeDocument.current;
+        const isBlankNewDraft =
+          !current.id &&
+          !current.clientCompany.trim() &&
+          !current.programTitle.trim() &&
+          current.items.every((item) => !item.unitPrice && !item.amount);
+        const hasRemoteContent = Boolean(
+          loaded.draft &&
+            (loaded.draft.clientCompany.trim() ||
+              loaded.draft.programTitle.trim() ||
+              loaded.draft.documentNo.trim()),
+        );
+        if (
+          isBlankNewDraft &&
+          hasRemoteContent &&
+          loaded.draft &&
+          current.documentType === loaded.draft.documentType
+        ) {
+          setState((prev) =>
+            normalizeState({
+              ...prev,
+              ...loaded.draft,
+              id: prev.id,
+            }),
+          );
+        }
+      })
+      .catch(() => {
+        // Error already logged with structured context via handleFirestoreError.
+      });
+    return () => {
+      active = false;
+    };
+  }, [firestoreUid, view, state.documentType, state.id, state.historyVersion, state.cancelled]);
+
+  const persistAutoSave = useCallback(
+    async (snapshot: State) => {
+      if (
+        snapshot.historyVersion ||
+        snapshot.cancelled ||
+        saveInFlight.current ||
+        autoSaveInFlightRef.current ||
+        leaving.current
+      ) {
+        return;
+      }
+      const draftId = draftDocIdFor(snapshot.documentType, snapshot.id);
+      const sanitized = sanitizeDraftForFirestore(snapshot);
+      const fingerprint = draftContentFingerprint(sanitized);
+      if (firestoreFingerprintRef.current[draftId] === fingerprint) return;
+
+      if (!firestoreUid) {
+        firestoreFingerprintRef.current[draftId] = fingerprint;
+        clearAutoSaveFeedbackTimer();
+        setAutoSaveStatus("saving");
+        setAutoSaveFeedback("saving");
+        autoSaveFeedbackTimerRef.current = window.setTimeout(() => {
+          autoSaveFeedbackTimerRef.current = null;
+          setLastSavedAt(Date.now());
+          setAutoSaveMode("local");
+          setAutoSaveStatus("saved");
+          flashAutoSaveCompleted();
+        }, 220);
+        return;
+      }
+
+      autoSaveInFlightRef.current = true;
+      clearAutoSaveFeedbackTimer();
+      setAutoSaveStatus("saving");
+      setAutoSaveFeedback("saving");
+      try {
+        const result = await saveDraftToFirestore(
+          firestoreUid,
+          draftId,
+          snapshot,
+          Boolean(firestoreExistsRef.current[draftId]),
+        );
+        firestoreExistsRef.current[draftId] = result.existsOnServer;
+        firestoreFingerprintRef.current[draftId] = result.fingerprint;
+        setLastSavedAt(result.savedAtMs);
+        setAutoSaveMode("firestore");
+        setAutoSaveStatus("saved");
+        flashAutoSaveCompleted();
+      } catch {
+        setAutoSaveStatus("error");
+        setAutoSaveFeedback("hidden");
+      } finally {
+        autoSaveInFlightRef.current = false;
+      }
+    },
+    [firestoreUid, clearAutoSaveFeedbackTimer, flashAutoSaveCompleted],
+  );
+
+  useEffect(() => {
+    if (view !== "builder" || state.historyVersion || state.cancelled) return;
+    const debounceTimer = window.setTimeout(() => {
+      void persistAutoSave(activeDocument.current);
+    }, 3_000);
+    return () => window.clearTimeout(debounceTimer);
+  }, [state, view, persistAutoSave]);
+
+  useEffect(() => {
+    if (view !== "builder" || state.historyVersion || state.cancelled) return;
+    const periodicTimer = window.setInterval(() => {
+      void persistAutoSave(activeDocument.current);
+    }, 15_000);
+    return () => window.clearInterval(periodicTimer);
+  }, [view, state.historyVersion, state.cancelled, persistAutoSave]);
   useEffect(() => {
     if (leaving.current) return;
     try { window.sessionStorage.setItem(storageKey + ":pricing", JSON.stringify({values: pricingValues, baseline: pricingBaseline.current, unmappedItems:unmappedPricingItems, sourceQuotationId:loadedQuotationId})); }
@@ -690,6 +869,8 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
         return { ...current, id: saved.id, revision: saved.revision, referenceSnapshots: saved.referenceSnapshots, calculationVersion: saved.calculationVersion, ...(sameSignature ? {signatureKey:saved.signatureKey,signatureDataUrl:""} : {}) };
       });
       saveAttempts.current.delete(key);
+      setLastSavedAt(Date.now());
+      setAutoSaveStatus("saved");
       setPaymentRefresh(value=>value+1);
       setStatus((hasNewEdits
         ? (th ? "ยืนยันการบันทึกครั้งก่อนแล้ว การแก้ไขล่าสุดยังอยู่ในร่าง กดบันทึกอีกครั้งเพื่อส่งการแก้ไขล่าสุด" : "Previous save confirmed. Your latest changes are still in the draft. Save again to submit them.")
@@ -1042,6 +1223,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     if (saving || pendingDrafts && !window.confirm(state.lang === "th" ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้" : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.")) {event.preventDefault();return;}
     // Only the calculator session is reset. Document and legacy recovery copies remain.
     leaving.current = true;
+    void firebaseSignOut(getFirebaseAuthClient()).catch(() => {});
     try {window.sessionStorage.removeItem(storageKey + ":pricing");} catch { /* Do not delete any document storage. */ }
     if (typeof window !== "undefined" && window.self !== window.top) {
       event.preventDefault();
@@ -1065,7 +1247,62 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     </header>
     <main className="workspace-main">
       <header className="topbar" ref={toolbarRef}>
-        <div><h1>{view === "pricing" ? "Pricing Calculator" : view === "builder" ? typeLabel(state.documentType, t) : view === "documents" ? t.documents : view === "withholding" ? (state.lang === "th" ? "ภาษีหัก ณ ที่จ่าย / 50 ทวิ" : "Withholding tax / 50 Tawi") : view === "settings" ? (state.lang === "th" ? "ตั้งค่า" : "Settings") : t.logs}</h1><p>{view === "pricing" ? (state.lang === "th" ? "คำนวณราคา ตรวจสอบ Margin และเตรียมข้อมูลสำหรับ Quotation" : "Calculate pricing, check margin and prepare quotation data") : view === "builder" ? state.documentNo || (state.lang === "th" ? "ยังไม่ได้ระบุเลขที่เอกสาร" : "Document number not entered") : user.email}</p>{view==='builder'&&<small className={`draft-state ${isDirty(state)?'pending':''}`} role="status">{loading?(state.lang==='th'?'กำลังโหลด…':'Loading…'):state.historyVersion?(state.lang==='th'?'ฉบับย้อนหลัง · อ่านอย่างเดียว':'Historical · read only'):isDirty(state)?(state.lang==='th'?'มีการเปลี่ยนแปลงที่ยังไม่บันทึก':'Unsaved changes'):state.id?(state.lang==='th'?'บันทึกแล้ว':'Saved'):(state.lang==='th'?'ฉบับร่างใหม่':'New draft')}</small>}</div>
+        <div className="topbar-heading">
+          <h1>{view === "pricing" ? "Pricing Calculator" : view === "builder" ? typeLabel(state.documentType, t) : view === "documents" ? t.documents : view === "withholding" ? (state.lang === "th" ? "ภาษีหัก ณ ที่จ่าย / 50 ทวิ" : "Withholding tax / 50 Tawi") : view === "settings" ? (state.lang === "th" ? "ตั้งค่า" : "Settings") : t.logs}</h1>
+          <p>{view === "pricing" ? (state.lang === "th" ? "คำนวณราคา ตรวจสอบ Margin และเตรียมข้อมูลสำหรับ Quotation" : "Calculate pricing, check margin and prepare quotation data") : view === "builder" ? state.documentNo || (state.lang === "th" ? "ยังไม่ได้ระบุเลขที่เอกสาร" : "Document number not entered") : user.email}</p>
+          {view === "builder" && (
+            <div className="topbar-meta-strip">
+              <small className={`draft-state ${isDirty(state) ? "pending" : ""}`} role="status">
+                {loading
+                  ? state.lang === "th" ? "กำลังโหลด…" : "Loading…"
+                  : state.historyVersion
+                    ? state.lang === "th" ? "ฉบับย้อนหลัง · อ่านอย่างเดียว" : "Historical · read only"
+                    : isDirty(state)
+                      ? state.lang === "th" ? "มีการเปลี่ยนแปลงที่ยังไม่บันทึก" : "Unsaved changes"
+                      : state.id
+                        ? state.lang === "th" ? "บันทึกแล้ว" : "Saved"
+                        : state.lang === "th" ? "ฉบับร่างใหม่" : "New draft"}
+              </small>
+              {!state.historyVersion && !state.cancelled && (
+                <small
+                  className={`autosave-indicator ${autoSaveStatus}${autoSaveFeedback === "completed" ? " just-saved" : ""}`}
+                  role="status"
+                  aria-live="polite"
+                  title={
+                    autoSaveMode === "firestore"
+                      ? state.lang === "th"
+                        ? "บันทึกอัตโนมัติไปยัง Firestore (เวลาประเทศไทย)"
+                        : "Auto-saved to Firestore (Asia/Bangkok)"
+                      : state.lang === "th"
+                        ? "บันทึกฉบับร่างอัตโนมัติ (เวลาประเทศไทย)"
+                        : "Auto-saved draft (Asia/Bangkok)"
+                  }
+                >
+                  <span className="autosave-icon-wrap" aria-hidden="true">
+                    {autoSaveFeedback === "completed" ? <Check className="autosave-check-icon" /> : <Cloud className="autosave-cloud-icon" />}
+                  </span>
+                  <span>
+                    {autoSaveStatus === "saving"
+                      ? state.lang === "th" ? "กำลังบันทึกอัตโนมัติ…" : "Auto-saving…"
+                      : autoSaveStatus === "error"
+                        ? state.lang === "th" ? "บันทึกอัตโนมัติขัดข้อง" : "Auto-save paused"
+                        : autoSaveFeedback === "completed" && lastSavedAt !== null
+                          ? state.lang === "th"
+                            ? `บันทึกอัตโนมัติแล้ว ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                            : `Auto-saved ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                          : lastSavedAt !== null
+                            ? state.lang === "th"
+                              ? `บันทึกล่าสุด ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                              : `Last saved ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                            : state.lang === "th"
+                              ? "พร้อมบันทึกอัตโนมัติ"
+                              : "Auto-save ready"}
+                  </span>
+                </small>
+              )}
+            </div>
+          )}
+        </div>
         <div className={`actions ${view === "builder" ? "" : view === "pricing" ? "pricing-actions" : "language-only"}`}>
           <div className="desktop-topbar-lang lang"><button className={state.lang === "th" ? "active" : ""} disabled={saving} onClick={() => patch({ lang: "th" })}>TH</button><button className={state.lang === "en" ? "active" : ""} disabled={saving} onClick={() => patch({ lang: "en" })}>EN</button></div>
           {view === "pricing" && <div className="pricing-topbar-buttons"><button type="button" className="button primary" onClick={() => createFromPricing(pricingDraftFromValues(pricingValues, state.lang))} aria-label={state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}><ArrowRight/><span className="desktop-label">{state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}</span><span className="mobile-label">{state.lang === "th" ? "สร้างเอกสาร" : "Create"}</span></button></div>}
@@ -1074,6 +1311,24 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
         {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');requestAnimationFrame(()=>editorRef.current?.scrollIntoView?.({block:"start",behavior:"instant"}));}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{(['edit','split','preview'] as const).map(mode=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{(state.lang==='th'?{edit:'แก้ไข',split:'แบ่งหน้าจอ',preview:'ตรวจเอกสาร'}:{edit:'Edit',split:'Split view',preview:'Full preview'})[mode]}</button>)}</div></div>}
       </header>
       {status && <div className="status" role="status"><span>{status}</span><button type="button" aria-label={state.lang === "th" ? "ปิดการแจ้งเตือน" : "Dismiss"} onClick={() => setStatus("")}>×</button></div>}
+      {view === "builder" && !status && autoSaveFeedback !== "hidden" && (
+        <div className={`autosave-toast ${autoSaveFeedback}`} role="status" aria-live="polite">
+          <span className="autosave-icon-wrap" aria-hidden="true">
+            {autoSaveFeedback === "completed" ? <Check className="autosave-check-icon" /> : <Cloud className="autosave-cloud-icon" />}
+          </span>
+          <span>
+            {autoSaveFeedback === "saving"
+              ? state.lang === "th" ? "กำลังบันทึกฉบับร่างอัตโนมัติ…" : "Auto-saving draft…"
+              : lastSavedAt !== null
+                ? state.lang === "th"
+                  ? `บันทึกอัตโนมัติแล้ว · ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                  : `Auto-saved · ${formatAutoSaveTimeBangkok(lastSavedAt, state.lang)}`
+                : state.lang === "th"
+                  ? "บันทึกอัตโนมัติเรียบร้อย"
+                  : "Auto-saved"}
+          </span>
+        </div>
+      )}
       {printOptionsOpen && <div className="pdf-options-backdrop" role="presentation" onMouseDown={() => setPrintOptionsOpen(false)}><section className="pdf-options" role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" onMouseDown={(event) => event.stopPropagation()}><div className="pdf-options-head"><div><h2 id="pdf-options-title">{state.lang === "th" ? "เลือกรูปแบบ PDF" : "Choose PDF layout"}</h2><p>{state.lang === "th" ? "เลือกรูปแบบการจัดหน้าเมื่อเนื้อหาเกิน 1 หน้า" : "Choose how content is arranged when it exceeds one page."}</p></div><button type="button" aria-label={state.lang === "th" ? "ปิด" : "Close"} onClick={() => setPrintOptionsOpen(false)}>×</button></div><div className="pdf-option-grid"><button type="button" onClick={() => printDocument("fit")}><span className="pdf-option-icon"><FileText/></span><strong>{state.lang === "th" ? "บีบให้เหลือ 1 หน้า" : "Fit to one page"}</strong><small>{state.lang === "th" ? "ลดขนาดเอกสารอัตโนมัติให้พอดีกระดาษ A4 หน้าเดียว" : "Automatically scales the document to one A4 page."}</small></button><button type="button" onClick={() => printDocument("paginate")}><span className="pdf-option-icon"><Printer/></span><strong>{state.lang === "th" ? "จัดหน้าอัตโนมัติหลายหน้า" : "Arrange across pages"}</strong><small>{state.lang === "th" ? "แสดงเนื้อหาครบทุกหน้า และทำซ้ำหัวกระดาษเมื่อขึ้นหน้าใหม่" : "Keeps all content and repeats the header on every page."}</small></button></div></section></div>}
 
       <div className="workspace-persistent-view" hidden={view!=="withholding"}>{role==='ADMIN'&&withholdingVisited&&<WithholdingPanel lang={state.lang} company={companySettings} onDirty={setWithholdingDirty}/>}</div>

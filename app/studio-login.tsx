@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { getFirebaseAuthClient } from "../lib/firebase-client";
 
 const copy = {
   th: {
@@ -114,6 +116,11 @@ export default function StudioLogin({
         body: JSON.stringify({ email: normalized, password }),
       });
       if (response.ok) {
+        try {
+          await signInWithEmailAndPassword(getFirebaseAuthClient(), normalized, password);
+        } catch {
+          // Server session is already established; workspace handles fallback gracefully.
+        }
         window.location.assign("/");
         return;
       }

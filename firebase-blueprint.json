@@ -1,4 +1,305 @@
 {
-  "entities": {},
-  "firestore": {}
+  "entities": {
+    "WorkspaceDraft": {
+      "title": "WorkspaceDraft",
+      "description": "Periodic auto-saved form draft for a single OPTIMA document builder session (Quotation, Invoice, or Receipt), strictly isolated to the owning employee.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning employee (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "documentType": {
+          "type": "string",
+          "description": "Active document type.",
+          "enum": ["QUOTATION", "INVOICE", "RECEIPT"]
+        },
+        "documentId": {
+          "type": "string",
+          "description": "Saved document UUID if editing an existing record, or empty string for a new draft.",
+          "maxLength": 128
+        },
+        "documentNo": {
+          "type": "string",
+          "description": "Document number (e.g. QT-2604-001).",
+          "maxLength": 100
+        },
+        "documentStatus": {
+          "type": "string",
+          "description": "Current document status.",
+          "enum": ["DRAFT", "ISSUED", "PAID"]
+        },
+        "lang": {
+          "type": "string",
+          "description": "Document language.",
+          "enum": ["th", "en"]
+        },
+        "issueDate": {
+          "type": "string",
+          "description": "ISO date string (YYYY-MM-DD).",
+          "maxLength": 32
+        },
+        "validUntil": {
+          "type": "string",
+          "description": "Quotation validity date.",
+          "maxLength": 32
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Invoice due date.",
+          "maxLength": 32
+        },
+        "paymentDate": {
+          "type": "string",
+          "description": "Receipt payment date.",
+          "maxLength": 32
+        },
+        "currency": {
+          "type": "string",
+          "description": "Document currency.",
+          "enum": ["THB", "USD", "SGD"]
+        },
+        "priceMode": {
+          "type": "string",
+          "description": "VAT inclusion mode.",
+          "enum": ["EXCLUDE", "INCLUDE"]
+        },
+        "vatRate": {
+          "type": "number",
+          "description": "VAT percentage (0 to 100)."
+        },
+        "documentDiscount": {
+          "type": "number",
+          "description": "Document-level discount amount (>= 0)."
+        },
+        "withholdingTaxRate": {
+          "type": "number",
+          "description": "Withholding tax rate (0 or 3)."
+        },
+        "programTitle": {
+          "type": "string",
+          "description": "Course or program title.",
+          "maxLength": 5000
+        },
+        "projectCode": {
+          "type": "string",
+          "description": "Optional project code.",
+          "maxLength": 120
+        },
+        "clientPo": {
+          "type": "string",
+          "description": "Optional client purchase order reference.",
+          "maxLength": 220
+        },
+        "clientBranch": {
+          "type": "string",
+          "description": "Optional customer branch.",
+          "maxLength": 120
+        },
+        "relatedQuotationId": {
+          "type": "string",
+          "description": "Linked source quotation ID.",
+          "maxLength": 128
+        },
+        "relatedQuotationNo": {
+          "type": "string",
+          "description": "Linked source quotation number.",
+          "maxLength": 100
+        },
+        "relatedInvoiceNo": {
+          "type": "string",
+          "description": "Linked source invoice number.",
+          "maxLength": 100
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Receipt payment method.",
+          "maxLength": 200
+        },
+        "paymentReference": {
+          "type": "string",
+          "description": "Receipt payment reference.",
+          "maxLength": 200
+        },
+        "clientCompany": {
+          "type": "string",
+          "description": "Client company name.",
+          "maxLength": 500
+        },
+        "clientAddress": {
+          "type": "string",
+          "description": "Client registered address.",
+          "maxLength": 2000
+        },
+        "clientTaxId": {
+          "type": "string",
+          "description": "Client tax ID.",
+          "maxLength": 100
+        },
+        "contactName": {
+          "type": "string",
+          "description": "Client contact person name.",
+          "maxLength": 200
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "Client contact phone.",
+          "maxLength": 100
+        },
+        "contactEmail": {
+          "type": "string",
+          "description": "Client contact email.",
+          "maxLength": 254
+        },
+        "issuerName": {
+          "type": "string",
+          "description": "Document issuer name.",
+          "maxLength": 200
+        },
+        "issuerPosition": {
+          "type": "string",
+          "description": "Document issuer position.",
+          "maxLength": 200
+        },
+        "issuerPhone": {
+          "type": "string",
+          "description": "Document issuer phone.",
+          "maxLength": 100
+        },
+        "issuerEmail": {
+          "type": "string",
+          "description": "Document issuer email.",
+          "maxLength": 254
+        },
+        "paymentTerms": {
+          "type": "string",
+          "description": "Payment terms text.",
+          "maxLength": 20000
+        },
+        "notes": {
+          "type": "string",
+          "description": "Document notes.",
+          "maxLength": 20000
+        },
+        "optimaSignatoryName": {
+          "type": "string",
+          "description": "OPTIMA authorized signatory name.",
+          "maxLength": 200
+        },
+        "optimaSignatoryPosition": {
+          "type": "string",
+          "description": "OPTIMA authorized signatory position.",
+          "maxLength": 200
+        },
+        "clientSignatoryName": {
+          "type": "string",
+          "description": "Client signatory name.",
+          "maxLength": 200
+        },
+        "clientSignatoryPosition": {
+          "type": "string",
+          "description": "Client signatory position.",
+          "maxLength": 200
+        },
+        "signatureKey": {
+          "type": "string",
+          "description": "UUID reference to signature object (never raw base64 image).",
+          "maxLength": 128
+        },
+        "signatureScale": {
+          "type": "number",
+          "description": "Signature display scale percentage (50 to 200)."
+        },
+        "showDiscount": {
+          "type": "boolean",
+          "description": "Whether discount column is shown in the item table."
+        },
+        "discountPresentation": {
+          "type": "string",
+          "description": "Discount display format.",
+          "enum": ["PERCENT", "PRICES"]
+        },
+        "hiddenDiscountAmount": {
+          "type": "string",
+          "description": "Amount shown when discount column is hidden.",
+          "enum": ["GROSS", "NET"]
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of native line-item maps (max 100 items)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when draft was first auto-saved (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent periodic auto-save."
+        }
+      },
+      "required": [
+        "ownerId",
+        "documentType",
+        "documentId",
+        "documentNo",
+        "documentStatus",
+        "lang",
+        "issueDate",
+        "validUntil",
+        "dueDate",
+        "paymentDate",
+        "currency",
+        "priceMode",
+        "vatRate",
+        "documentDiscount",
+        "withholdingTaxRate",
+        "programTitle",
+        "projectCode",
+        "clientPo",
+        "clientBranch",
+        "relatedQuotationId",
+        "relatedQuotationNo",
+        "relatedInvoiceNo",
+        "paymentMethod",
+        "paymentReference",
+        "clientCompany",
+        "clientAddress",
+        "clientTaxId",
+        "contactName",
+        "contactPhone",
+        "contactEmail",
+        "issuerName",
+        "issuerPosition",
+        "issuerPhone",
+        "issuerEmail",
+        "paymentTerms",
+        "notes",
+        "optimaSignatoryName",
+        "optimaSignatoryPosition",
+        "clientSignatoryName",
+        "clientSignatoryPosition",
+        "signatureKey",
+        "signatureScale",
+        "showDiscount",
+        "discountPresentation",
+        "hiddenDiscountAmount",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/autosaves/{draftId}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceDraft"
+      },
+      "description": "Owner-isolated periodic auto-save snapshots for OPTIMA Quotation Studio document forms."
+    }
+  }
 }
