@@ -15,6 +15,7 @@ async function handleGET(request: Request) {
       user: {
         email: auth.user.email,
         role: auth.role,
+        isSuperAdmin: auth.isSuperAdmin,
         displayName: auth.user.displayName,
       },
     },

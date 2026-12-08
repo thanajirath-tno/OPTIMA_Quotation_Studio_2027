@@ -33,7 +33,8 @@ test('Settings: own defaults, ADMIN company control, document snapshots and comp
  const e=await setup(),target=await setup();try{
  const initial=await(await e.send('/api/settings')).json();const company={...initial.company,nameEn:'QA Company Snapshot',signatoryName:'QA Signatory'};const personal={lang:'en',currency:'USD',priceMode:'INCLUDE',paymentTerms:'First line\nSecond line'};
  await e.send('/api/users',{email:'settings-staff@example.invalid',role:'USER',active:true});
- assert.equal((await e.send('/api/settings',{kind:'company',value:company},'POST','settings-staff@example.invalid')).status,403);
+ assert.equal((await e.send('/api/settings',{kind:'company',value:company},'POST','settings-staff@example.invalid')).status,200);
+ assert.equal((await e.send('/api/users',null,'GET','settings-staff@example.invalid')).status,403);
  assert.equal((await e.send('/api/settings',{kind:'personal',value:{...personal,role:'ADMIN'}})).status,400);
  assert.equal((await e.send('/api/settings',{kind:'personal',value:personal,email:'other@example.invalid'})).status,400);
  assert.equal((await e.send('/api/settings',{kind:'company',value:{...company,nameEn:''}})).status,400);
@@ -65,9 +66,10 @@ test('A/C: master directory enforces admin access, conflict checks and snapshots
   const directory={revision:0,customers:[{id:'customer-a',company:'Corporate Client',branch:'Head Office',address:'First line\nSecond line',taxId:'0123456789012',contacts:[{id:'contact-a',name:'Buyer',email:'buyer@example.invalid',phone:'000'}],active:true}],services:[{id:'service-a',name:'Approved course',details:'Module one\nModule two',unit:'Day',unitPrice:120000,currency:'THB',priceMode:'EXCLUDE',mode:'QUANTITY',active:true}]};
   assert.equal((await e.send('/api/directory',directory)).status,200);assert.equal((await e.send('/api/directory',directory)).status,409);
   const current=(await(await e.send('/api/directory')).json()).directory;assert.equal(current.revision,1);
-  assert.equal((await e.send('/api/users',{email:'staff@example.invalid',role:'USER',active:true})).status,200);assert.equal((await e.send('/api/directory',null,'GET','staff@example.invalid')).status,200);assert.equal((await e.send('/api/directory',current,'POST','staff@example.invalid')).status,403);
+  assert.equal((await e.send('/api/users',{email:'staff@example.invalid',role:'USER',active:true})).status,200);assert.equal((await e.send('/api/directory',null,'GET','staff@example.invalid')).status,200);assert.equal((await e.send('/api/directory',current,'POST','staff@example.invalid')).status,200);assert.equal((await e.send('/api/users',null,'GET','staff@example.invalid')).status,403);
+  const refreshed=(await(await e.send('/api/directory')).json()).directory;
   const q=await save(e,doc('QUOTATION','QT-2610-910',10000,{projectCode:'OPT-910',clientPo:'PO-910',clientBranch:'Head Office'}));const original=(await(await e.send('/api/documents/'+q.id)).json()).document.payload;
-  const changed={...current,customers:[{...current.customers[0],company:'Changed master'}]};assert.equal((await e.send('/api/directory',changed)).status,200);assert.deepEqual((await(await e.send('/api/documents/'+q.id)).json()).document.payload,original);
+  const changed={...refreshed,customers:[{...refreshed.customers[0],company:'Changed master'}]};assert.equal((await e.send('/api/directory',changed)).status,200);assert.deepEqual((await(await e.send('/api/documents/'+q.id)).json()).document.payload,original);
   const exported=await e.send('/api/backup');assert.equal(exported.status,200);const restored=await target.send('/api/backup',Buffer.from(await exported.arrayBuffer()));assert.equal(restored.status,200,await restored.clone().text());assert.equal((await(await target.send('/api/directory')).json()).directory.customers[0].company,'Changed master');
  }finally{await e.mf.dispose();await target.mf.dispose();}
 });
@@ -75,7 +77,7 @@ test('A/C: master directory enforces admin access, conflict checks and snapshots
 test('A: recovery pauses business writes, preserves reads and verifies data before reopening; health is admin-only',async()=>{
  const e=await setup();try{
   const q=await save(e,doc('QUOTATION','QT-2610-920',10000));await e.send('/api/users',{email:'staff@example.invalid',role:'USER',active:true});
-  assert.equal((await e.send('/api/storage-status',null,'GET','staff@example.invalid')).status,403);
+  assert.equal((await e.send('/api/storage-status',null,'GET','staff@example.invalid')).status,200);assert.equal((await e.send('/api/users',null,'GET','staff@example.invalid')).status,403);
   const health=await(await e.send('/api/storage-status')).json();assert.equal(health.limits.records,100000);assert.ok(health.payloadBytes>0);
   const begun=await(await e.send('/api/recovery',{action:'begin'})).json();assert.ok(begun.recovery.id);
   assert.equal((await e.send('/api/documents',doc('QUOTATION','QT-2610-921',10))).status,503);assert.equal((await e.send('/api/documents/'+q.id)).status,200);
@@ -120,7 +122,7 @@ const whtDraft=()=>({version:1,direction:'OUTGOING',status:'DRAFT',number:'',boo
 test('Withholding: admin lifecycle, immutable reviewed data, actual PDF, replacement and snapshot/restore compatibility',async()=>{
  const e=await setup(),target=await setup();try{
   const manifest=await(await e.bucket.get('optima-records/v1/manifest.json')).json();delete manifest.tables.withholding_records;await e.bucket.put('optima-records/v1/manifest.json',JSON.stringify(manifest));
-  await e.send('/api/users',{email:'staff@example.invalid',role:'USER',active:true});assert.equal((await e.send('/api/withholding',null,'GET','staff@example.invalid')).status,403);
+  await e.send('/api/users',{email:'staff@example.invalid',role:'USER',active:true});assert.equal((await e.send('/api/withholding',null,'GET','staff@example.invalid')).status,200);assert.equal((await e.send('/api/users',null,'GET','staff@example.invalid')).status,403);
   const write=async(input)=>{const r=await e.send('/api/withholding',input);assert.equal(r.status,200,await r.clone().text());return(await r.json()).record;};
   let a=await write({payload:whtDraft()});assert.equal((await e.send('/api/withholding/print?id='+a.id)).status,409);assert.equal((await e.send('/api/withholding',{id:a.id,revision:0,payload:whtDraft()})).status,409);
   a=await write({id:a.id,revision:a.revision,action:'review'});assert.equal(a.payload.status,'REVIEWED');a=await write({id:a.id,revision:a.revision,action:'issue',payload:{...a.payload,lines:[{...a.payload.lines[0],amount:999}]}});assert.equal(a.payload.lines[0].amount,10000);assert.equal(a.payload.number,'WHT-202610-00001');assert.equal((await e.send('/api/withholding',{id:a.id,revision:a.revision,payload:a.payload})).status,400);const pdf=await e.send('/api/withholding/print?id='+a.id);assert.equal(pdf.status,200,await pdf.clone().text());assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.ok((await pdf.arrayBuffer()).byteLength>10000);

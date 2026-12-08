@@ -29,7 +29,7 @@ const bundled = await build({
           contents: a.path.includes('chatgpt-auth')
             ? "export const getSessionAuthResult=async()=>globalThis.startupQA.revoked?{status:'revoked_by_admin',authMethod:'session',user:globalThis.startupQA.user}:globalThis.startupQA.user?{status:'authenticated',authMethod:'session',user:globalThis.startupQA.user}:{status:'unauthenticated'};export const getChatGPTUser=async()=>globalThis.startupQA.user;export const chatGPTSignInPath=p=>'/signin-with-chatgpt?return_to='+encodeURIComponent(p);export const chatGPTSignOutPath=p=>'/signout-with-chatgpt?return_to='+encodeURIComponent(p);"
             : a.path.includes('authorization')
-              ? "export const accessRole=async()=>globalThis.startupQA.role;"
+              ? "export const accessRole=async()=>globalThis.startupQA.role;export const isSuperAdminEmail=(e)=>String(e||'').toLowerCase()==='thanajirath@optima-training.com';"
               : a.path.includes('auth-provider')
                 ? "export const isPasswordAuthConfigured=()=>Boolean(globalThis.startupQA.configured);"
                 : a.path.includes('auth-session')

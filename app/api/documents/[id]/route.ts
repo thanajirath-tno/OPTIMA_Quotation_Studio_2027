@@ -1,6 +1,6 @@
 import {recordViewInBackground} from '../../../../lib/view-audit';
 import { storageHandler } from "../../../../db";
-import { requireApiAdmin, requireApiUser } from "../../../../lib/authorization";
+import { requireApiUser } from "../../../../lib/authorization";
 import { and, eq, ne, payloadValue, increment } from "../../../../db/query";
 import { getDb } from "../../../../db";
 import { auditLogs, documents, documentRevisions } from "../../../../db/schema";
@@ -33,7 +33,7 @@ async function handleGET(request: Request, context: { params: Promise<{ id: stri
 }
 
 async function handleDELETE(request: Request, context: { params: Promise<{ id: string }> }) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   const user = auth.user;
   try {
@@ -63,7 +63,7 @@ async function handleDELETE(request: Request, context: { params: Promise<{ id: s
 }
 
 async function handlePATCH(request: Request, context: { params: Promise<{ id: string }> }) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   const user = auth.user;
   try {

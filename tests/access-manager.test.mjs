@@ -49,6 +49,7 @@ async function setup(override) {
   });
   const w = dom.window;
   const writes = [];
+  const deletes = [];
   const invites = [];
   let reads = 0;
   const rows = [
@@ -80,13 +81,18 @@ async function setup(override) {
       writes.push(JSON.parse(opts.body));
       return Response.json({ email: writes.at(-1).email });
     }
+    if (opts.method === 'DELETE') {
+      const body = JSON.parse(opts.body);
+      deletes.push(body);
+      return Response.json({ ok: true, email: body.email, deleted: true });
+    }
     reads++;
     return Response.json({ users: rows, providerConfigured: true });
   };
   w.eval(bundle.outputFiles[0].text);
   w.mount();
   for (let i = 0; i < 100 && !w.document.querySelector('.access-row'); i++) await wait();
-  return { dom, w, writes, invites, reads: () => reads };
+  return { dom, w, writes, deletes, invites, reads: () => reads };
 }
 
 test('Access management requires inline confirmation before changing role or disabling, retains protected/self access, and saves cleanly', async () => {
@@ -174,13 +180,13 @@ test('Access management preserves edited fields on server error and allows an ex
     click(w, 'Save access');
     await until(() => !!w.document.querySelector('.access-confirm'));
     click(w, 'Confirm save');
-    await wait();
+    await until(() => /rejected/.test(w.document.querySelector('[role="alert"]')?.textContent || ''));
     assert.equal(w.document.querySelector('[aria-label="Edit role"]').value, 'ADMIN');
     assert.equal(w.dirty, true);
     assert.match(w.document.querySelector('[role="alert"]').textContent, /rejected/);
     fail = false;
     click(w, 'Confirm save');
-    await wait();
+    await until(() => writes.length === 1 && w.dirty === false);
     assert.equal(writes.length, 1);
     assert.equal(w.dirty, false);
   } finally {
@@ -210,6 +216,35 @@ test('Access management load failure is visible and retry recovers; email search
     input.dispatchEvent(new w.Event('input', { bubbles: true }));
     await wait();
     assert.match(w.document.querySelector('.access-empty').textContent, /No users match/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('Access management requires inline confirmation before permanently deleting a non-protected user', async () => {
+  const { dom, w, deletes } = await setup();
+  try {
+    assert.equal(
+      w.document.querySelector('button[aria-label="Delete owner@optima-training.com"]'),
+      null,
+    );
+    assert.equal(
+      w.document.querySelector('button[aria-label="Delete self@optima-training.com"]'),
+      null,
+    );
+
+    click(w, 'Delete staff@optima-training.com');
+    await until(() => !!w.document.querySelector('.access-confirm'));
+    assert.equal(deletes.length, 0);
+
+    click(w, 'Confirm delete');
+    await until(
+      () =>
+        !w.document.querySelector('[aria-label="staff@optima-training.com"]') &&
+        !!w.document.querySelector('.access-success'),
+    );
+    assert.deepEqual(deletes, [{ email: 'staff@optima-training.com' }]);
+    assert.match(w.document.querySelector('.access-success').textContent, /User removed/);
   } finally {
     dom.window.close();
   }

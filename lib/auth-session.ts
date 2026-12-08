@@ -279,6 +279,25 @@ export async function revokeAllSessionsForEmail(
   });
 }
 
+export async function isEmailRevokedByAdmin(
+  email: string,
+  issuedAtMs?: number,
+): Promise<boolean> {
+  try {
+    const revObj = await env.BUCKET.get(emailRevocationKey(email));
+    if (!revObj) return false;
+    const marker = await revObj.json<EmailRevocationMarker>();
+    if (typeof marker?.revokedBefore !== "number") return false;
+    if (marker.reason !== "ACCOUNT_DISABLED") return false;
+    if (typeof issuedAtMs === "number" && Number.isFinite(issuedAtMs)) {
+      return issuedAtMs <= marker.revokedBefore;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isHttpsRequest(request: Request): boolean {
   const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
   if (proto === "https") return true;
@@ -296,6 +315,7 @@ export function sessionCookieOptions(request: Request, maxAge: number) {
     httpOnly: true,
     sameSite: isHttps ? ("none" as const) : ("lax" as const),
     secure: isHttps,
+    ...(isHttps ? { partitioned: true } : {}),
     path: "/",
     maxAge,
   };

@@ -10,7 +10,7 @@ import {
   isUsingTestAuthProvider,
   normalizeEmailAddress,
 } from "../../../../lib/auth-provider";
-import { bootstrapAdminEmail, requireApiAdmin } from "../../../../lib/authorization";
+import { bootstrapAdminEmail, requireApiSuperAdmin } from "../../../../lib/authorization";
 import {
   extractFirebaseIdTokenFromRequest,
   getFirestoreUser,
@@ -44,7 +44,7 @@ function buildPublicOrigin(request: Request): string {
 }
 
 async function handlePOST(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiSuperAdmin(request);
   if (!auth.ok) return auth.response;
 
   let input: Record<string, unknown>;

@@ -9,7 +9,7 @@ import { env } from "../../../port/runtime";
 import { and, asc, eq, inArray, or, computed } from "../../../db/query";
 import { unzipSync, strFromU8 } from "fflate";
 import { createBackupArchive } from "../../../lib/backup-archive";
-import { BOOTSTRAP_ADMIN, normalizedEmail, requireApiAdmin } from "../../../lib/authorization";
+import { BOOTSTRAP_ADMIN, normalizedEmail, requireApiUser } from "../../../lib/authorization";
 import { getDb } from "../../../db";
 import { documents, documentRevisions, auditLogs, appUsers, documentSequences, withholdingRecords } from "../../../db/schema";
 import { BACKUP_FORMAT, LEGACY_BACKUP_FORMAT, BACKUP_LIMITS, SIGNATURE_KEY, checkBackupRecords, boundedRequestBytes, backupDigest } from "../../../lib/backup-policy";
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 const FORMAT = BACKUP_FORMAT;
 const SIGNATURE = SIGNATURE_KEY;
 async function handleGET(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   try {
     await requireNoPendingViewAudits();
@@ -46,7 +46,7 @@ async function handleGET(request: Request) {
   } catch(error) {return Response.json({error:error instanceof Error?error.message:"Unable to export backup"},{status:error instanceof Error&&error.message.startsWith("Queued activity")?409:413,headers:{"Cache-Control":"no-store"}});}
 }
 async function handlePOST(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   const user = auth.user;
   try {
@@ -157,4 +157,4 @@ async function handlePOST(request: Request) {
 }
 
 export const GET = storageHandler(handleGET);
-export const POST = storageHandler(async(request:Request)=>{const auth=await requireApiAdmin(request);if(!auth.ok)return auth.response;const recovery=await getDb().recovery();if(recovery&&recovery.owner!==auth.user.userId)return Response.json({error:"Another administrator owns the recovery session"},{status:403,headers:{"Cache-Control":"no-store"}});return handlePOST(request);},{recovery:true});
+export const POST = storageHandler(async(request:Request)=>{const auth=await requireApiUser(request);if(!auth.ok)return auth.response;const recovery=await getDb().recovery();if(recovery&&recovery.owner!==auth.user.userId)return Response.json({error:"Another user owns the recovery session"},{status:403,headers:{"Cache-Control":"no-store"}});return handlePOST(request);},{recovery:true});

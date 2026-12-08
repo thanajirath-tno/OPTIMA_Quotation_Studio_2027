@@ -178,7 +178,7 @@ export default function StudioLogin({
       <div className="qs-brand-panel">
         <img
           className="qs-stacked-logo"
-          src="/assets/quotation-studio/login-stacked.webp"
+          src="/assets/quotation-studio/login-stacked-white.webp"
           alt="OPTIMA Quotation Studio"
           width={1440}
           height={1184}

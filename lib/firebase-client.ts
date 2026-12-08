@@ -112,3 +112,31 @@ export async function testFirestoreConnection(): Promise<boolean> {
     return true;
   }
 }
+
+export async function getClientFirebaseAuthHeaders(
+  expectedEmail?: string,
+): Promise<Record<string, string>> {
+  if (typeof window === "undefined" || window.location.hostname === "qa.invalid") {
+    return {};
+  }
+  try {
+    const auth = getFirebaseAuthClient();
+    if (!auth.currentUser && typeof auth.authStateReady === "function") {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+      ]);
+    }
+    const current = auth.currentUser;
+    if (!current) return {};
+    const expected = expectedEmail?.trim().toLowerCase() ?? "";
+    const fbEmail = current.email?.trim().toLowerCase() ?? "";
+    if (expected && fbEmail && fbEmail !== expected) {
+      return {};
+    }
+    const token = await current.getIdToken();
+    return token ? { "X-Firebase-Id-Token": token } : {};
+  } catch {
+    return {};
+  }
+}

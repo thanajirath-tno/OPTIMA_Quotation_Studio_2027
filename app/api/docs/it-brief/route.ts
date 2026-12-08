@@ -1,4 +1,4 @@
-import { requireApiAdmin } from "../../../../lib/authorization";
+import { requireApiUser } from "../../../../lib/authorization";
 import { generateItBriefPdf } from "../../../../lib/it-brief-pdf";
 
 export const dynamic = "force-dynamic";
@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 const FILENAME = "OPTIMA-Quotation-Studio-IT-Security-PDPA-Brief.pdf";
 
 export async function GET(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
 
   const pdfBytes = await generateItBriefPdf();

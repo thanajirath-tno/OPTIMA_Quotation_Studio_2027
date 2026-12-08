@@ -1,10 +1,11 @@
 import { storageHandler, getDb } from "../../../db";
-import { asc } from "../../../db/query";
+import { asc, eq } from "../../../db/query";
 import { appUsers, auditLogs } from "../../../db/schema";
 import {
   bootstrapAdminEmail,
   normalizedEmail,
-  requireApiAdmin,
+  requireApiSuperAdmin,
+  systemSettingsRowEmail,
 } from "../../../lib/authorization";
 import {
   getAuthProviderConfig,
@@ -13,6 +14,7 @@ import {
 } from "../../../lib/auth-provider";
 import { revokeAllSessionsForEmail } from "../../../lib/auth-session";
 import {
+  deleteFirestoreUser,
   extractFirebaseIdTokenFromRequest,
   isFirestoreUsersConfigured,
   listFirestoreUsersWithStatus,
@@ -138,7 +140,7 @@ async function loadMergedUsers(idToken?: string): Promise<{
 }
 
 async function handleGET(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiSuperAdmin(request);
   if (!auth.ok) return auth.response;
 
   const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
@@ -195,7 +197,7 @@ async function handleGET(request: Request) {
 }
 
 async function handlePOST(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiSuperAdmin(request);
   if (!auth.ok) return auth.response;
   const user = auth.user;
 
@@ -471,5 +473,94 @@ async function handlePOST(request: Request) {
   );
 }
 
+async function handleDELETE(request: Request) {
+  const auth = await requireApiSuperAdmin(request);
+  if (!auth.ok) return auth.response;
+  const user = auth.user;
+
+  let rawEmail = new URL(request.url).searchParams.get("email") ?? "";
+  let clientDeleted = false;
+  if (!rawEmail) {
+    try {
+      const input = await readJsonObject(request, 8192);
+      if (typeof input.email === "string") rawEmail = input.email;
+      clientDeleted = input.clientDeletedFromFirestore === true;
+    } catch (error) {
+      return (
+        requestInputResponse(error) ??
+        Response.json(
+          { error: "Invalid delete user request" },
+          { status: 400, headers: NO_STORE },
+        )
+      );
+    }
+  }
+
+  const email = normalizedEmail(rawEmail);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return Response.json(
+      { error: "Invalid user email" },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
+  const bootstrapAdmin = bootstrapAdminEmail();
+  if (
+    email === bootstrapAdmin ||
+    email === normalizedEmail(user.email) ||
+    email === systemSettingsRowEmail() ||
+    email === "bootstrap-admin@example.invalid"
+  ) {
+    return Response.json(
+      { error: "Cannot delete the protected Super Admin account" },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
+  const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
+  const firestoreConfigured = isFirestoreUsersConfigured();
+  if (firestoreConfigured) {
+    const remoteDelete = await deleteFirestoreUser(email, idToken);
+    if (!remoteDelete.ok && !clientDeleted) {
+      const authMissing =
+        remoteDelete.error === "FIRESTORE_AUTH_MISSING" ||
+        remoteDelete.error === "FIRESTORE_DELETE_401";
+      const detailSuffix = remoteDelete.detail ? ` — ${remoteDelete.detail}` : "";
+      return Response.json(
+        {
+          code: remoteDelete.error ?? "FIRESTORE_DELETE_FAILED",
+          detail: remoteDelete.detail,
+          error: authMissing
+            ? "เซสชันปัจจุบันยังไม่ได้เชื่อมกับฐานข้อมูล Cloud Firestore กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ / Session needs to reconnect to Cloud Firestore."
+            : `ไม่สามารถลบผู้ใช้จากฐานข้อมูล Cloud Firestore ได้ (${remoteDelete.error ?? "error"}${detailSuffix})`,
+        },
+        { status: authMissing ? 401 : 503, headers: NO_STORE },
+      );
+    }
+  }
+
+  const now = new Date().toISOString();
+  const db = getDb();
+  await db.batch([
+    db.delete(appUsers).where(eq(appUsers.email, email)),
+    db.insert(auditLogs).values({
+      id: crypto.randomUUID(),
+      action: "USER_DELETED",
+      actorId: user.userId,
+      actorEmail: user.email,
+      details: JSON.stringify({ targetEmail: email, deletedAt: now }),
+      createdAt: now,
+    }),
+  ]);
+
+  await revokeAllSessionsForEmail(email, "ACCOUNT_DISABLED");
+
+  return Response.json(
+    { ok: true, deleted: true, email },
+    { headers: NO_STORE },
+  );
+}
+
 export const GET = storageHandler(handleGET);
 export const POST = storageHandler(handlePOST);
+export const DELETE = storageHandler(handleDELETE);

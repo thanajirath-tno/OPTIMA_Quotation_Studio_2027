@@ -544,14 +544,36 @@ test('Auth 3: USER is blocked from user management (403); ADMIN adds/invites/edi
       403,
     );
 
-    // Last active ADMIN protection: bootstrap admin cannot be disabled or demoted
+    // Last active ADMIN protection: Super Admin cannot be disabled, demoted, or deleted
     const selfDisable = await ctx.call('/api/users', {
       cookie: adminCookie,
       body: { email: 'arm@optima-training.com', role: 'ADMIN', active: false },
     });
     assert.equal(selfDisable.status, 400);
+    const selfDelete = await ctx.call('/api/users', {
+      method: 'DELETE',
+      cookie: adminCookie,
+      body: { email: 'arm@optima-training.com' },
+    });
+    assert.equal(selfDelete.status, 400);
 
-    // Verify audit log captured USER_ADDED and USER_INVITE_SENT with actor & timestamp
+    // Non-Super-Admin cannot delete users (403)
+    const staffDelete = await ctx.call('/api/users', {
+      method: 'DELETE',
+      cookie: staffCookie,
+      body: { email: 'newbie@optima-training.com' },
+    });
+    assert.equal(staffDelete.status, 403);
+
+    // Super Admin can permanently delete a regular user
+    const deleteNewbie = await ctx.call('/api/users', {
+      method: 'DELETE',
+      cookie: adminCookie,
+      body: { email: 'newbie@optima-training.com' },
+    });
+    assert.equal(deleteNewbie.status, 200);
+
+    // Verify audit log captured USER_ADDED, USER_INVITE_SENT, and USER_DELETED with actor & timestamp
     const logsRes = await ctx.call('/api/audit-logs', { cookie: adminCookie });
     assert.equal(logsRes.status, 200);
     const { logs } = await logsRes.json();
@@ -560,6 +582,8 @@ test('Auth 3: USER is blocked from user management (403); ADMIN adds/invites/edi
     assert.equal(addedLog.actorEmail, 'arm@optima-training.com');
     const inviteLog = logs.find((l) => l.action === 'USER_INVITE_SENT' && l.details.includes('newbie@optima-training.com'));
     assert.ok(inviteLog);
+    const deleteLog = logs.find((l) => l.action === 'USER_DELETED' && l.details.includes('newbie@optima-training.com'));
+    assert.ok(deleteLog);
   } finally {
     await ctx.dispose();
   }
@@ -603,23 +627,28 @@ test('Auth 4: Live session revocation on disable (403), immediate ADMIN->USER de
       body: { email: 'staff@optima-training.com', role: 'ADMIN', active: true },
     });
 
-    // Second ADMIN signs in and can access /api/users
+    // Second user (even with ADMIN role) is blocked from Super-Admin-only /api/users (403)
+    // but has equal full workspace access (/api/documents, /api/settings, /api/audit-logs, /api/withholding)
     const staffCookie = extractSessionCookie(
       await ctx.call('/api/auth/login', {
         body: { email: 'staff@optima-training.com', password: 'StaffPassword123' },
       }),
     );
-    assert.equal((await ctx.call('/api/users', { cookie: staffCookie })).status, 200);
+    assert.equal((await ctx.call('/api/users', { cookie: staffCookie })).status, 403);
+    assert.equal((await ctx.call('/api/documents', { cookie: staffCookie })).status, 200);
+    assert.equal((await ctx.call('/api/audit-logs', { cookie: staffCookie })).status, 200);
+    assert.equal((await ctx.call('/api/withholding', { cookie: staffCookie })).status, 200);
 
-    // Primary Admin demotes second ADMIN -> USER: next request on existing session immediately returns 403 on Admin routes while still allowing /api/documents
+    // Super Admin changes second user to USER: still has full workspace access, still blocked from /api/users
     await ctx.call('/api/users', {
       cookie: adminCookie,
       body: { email: 'staff@optima-training.com', role: 'USER', active: true },
     });
     assert.equal((await ctx.call('/api/users', { cookie: staffCookie })).status, 403);
     assert.equal((await ctx.call('/api/documents', { cookie: staffCookie })).status, 200);
+    assert.equal((await ctx.call('/api/audit-logs', { cookie: staffCookie })).status, 200);
 
-    // Primary Admin disables user: next request on existing session immediately returns 403 everywhere
+    // Super Admin disables user: next request on existing session immediately returns 403 everywhere
     await ctx.call('/api/users', {
       cookie: adminCookie,
       body: { email: 'staff@optima-training.com', role: 'USER', active: false },
@@ -899,9 +928,11 @@ test('Auth 7: Business smoke test — authenticated user creates, saves, reopens
       ).json()
     ).record;
 
-    // USER cannot download Admin WHT PDF (403); unauthenticated cannot (401); ADMIN receives real PDF bytes
+    // Unauthenticated cannot download WHT PDF (401); both active USER and Super Admin receive real PDF bytes (200)
     assert.equal((await ctx.call(`/api/withholding/print?id=${rec.id}`)).status, 401);
-    assert.equal((await ctx.call(`/api/withholding/print?id=${rec.id}`, { cookie: staffCookie })).status, 403);
+    const staffPdfRes = await ctx.call(`/api/withholding/print?id=${rec.id}`, { cookie: staffCookie });
+    assert.equal(staffPdfRes.status, 200);
+    assert.equal(staffPdfRes.headers.get('content-type'), 'application/pdf');
     const pdfRes = await ctx.call(`/api/withholding/print?id=${rec.id}`, { cookie: adminCookie });
     assert.equal(pdfRes.status, 200);
     assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');

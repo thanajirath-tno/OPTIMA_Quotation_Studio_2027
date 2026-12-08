@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   if (clearOpts.secure) {
     response.headers.append(
       "Set-Cookie",
-      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`,
     );
   }
   return response;

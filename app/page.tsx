@@ -2,7 +2,7 @@ import { chatGPTSignOutPath, getSessionAuthResult } from "./chatgpt-auth";
 import Workspace from "./workspace";
 import SiteGate from "./site-gate";
 import StudioLogin from "./studio-login";
-import { accessRole } from "../lib/authorization";
+import { accessRole, isSuperAdminEmail } from "../lib/authorization";
 import { isPasswordAuthConfigured } from "../lib/auth-provider";
 import { getSessionFirebaseIdToken } from "../lib/auth-session";
 import { storageReady } from "../db";
@@ -86,6 +86,7 @@ export default async function Home() {
     <Workspace
       user={{ displayName: user.displayName, email: user.email }}
       role={role}
+      isSuperAdmin={isSuperAdminEmail(user.email)}
       signOutPath={chatGPTSignOutPath("/")}
     />
   );

@@ -2,6 +2,7 @@
 
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -218,6 +219,37 @@ export async function upsertUserToFirestoreClient(
     return { ok: true };
   } catch (error) {
     const info = logStructuredClientError(error, OperationType.WRITE, path);
+    return { ok: false, ...info };
+  }
+}
+
+export async function deleteUserFromFirestoreClient(
+  email: string,
+  expectedEmail?: string,
+): Promise<ClientFirestoreWriteResult> {
+  if (!isBrowserReady()) {
+    return { ok: false, code: "not-browser", message: "Client Firestore unavailable" };
+  }
+  const normalized = normalizeEmail(email);
+  if (!normalized || normalized.length > 254 || !CORPORATE_EMAIL_PATTERN.test(normalized)) {
+    return { ok: false, code: "invalid-argument", message: "Invalid corporate email" };
+  }
+  const currentUser = await waitForMatchingFirebaseUser(expectedEmail);
+  if (!currentUser) {
+    return {
+      ok: false,
+      code: "auth-not-signed-in",
+      message: "Firebase client session is not signed in",
+      databaseId: firebaseConfig.firestoreDatabaseId || "(default)",
+    };
+  }
+  const path = `app_users/${normalized}`;
+  try {
+    const db = getFirestoreClient();
+    await deleteDoc(doc(db, "app_users", normalized));
+    return { ok: true };
+  } catch (error) {
+    const info = logStructuredClientError(error, OperationType.DELETE, path);
     return { ok: false, ...info };
   }
 }

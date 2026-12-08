@@ -195,7 +195,7 @@ export function verifyFirebaseIdTokenWithKeys(
   projectId: string,
   keys: ProviderJwk[],
   nowSec = Date.now() / 1000,
-): { uid: string; email: string; emailVerified: boolean; displayName: string } | null {
+): { uid: string; email: string; emailVerified: boolean; displayName: string; authTime: number } | null {
   try {
     if (
       !token ||
@@ -247,7 +247,22 @@ export function verifyFirebaseIdTokenWithKeys(
       email,
       emailVerified: payload.email_verified === true,
       displayName: name,
+      authTime,
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyFirebaseIdToken(
+  token: string,
+): Promise<{ uid: string; email: string; emailVerified: boolean; displayName: string; authTime: number } | null> {
+  if (!token || isUsingTestAuthProvider()) return null;
+  const cfg = getAuthProviderConfig();
+  if (!cfg.configured || !cfg.projectId) return null;
+  try {
+    const keys = await fetchGoogleSecureTokenJwks();
+    return verifyFirebaseIdTokenWithKeys(token, cfg.projectId, keys);
   } catch {
     return null;
   }

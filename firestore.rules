@@ -295,45 +295,49 @@ service cloud.firestore {
         && existing().ownerId == request.auth.uid;
     }
 
-    // --- Durable Corporate User Directory (RBAC-Protected) ---
+    // --- Durable Corporate User Directory (Super-Admin-Only Management) ---
     match /app_users/{emailId} {
-      // Admins can read any directory entry; verified users may read only their own entry on sign-in.
+      // Super Admin can read any directory entry; verified users may read only their own entry on sign-in.
       allow get: if isValidEmailDocId(emailId)
         && (
-          isDirectoryAdmin()
+          isBootstrapAdmin()
           || (
             isVerifiedUser()
+            && 'email' in request.auth.token
             && request.auth.token.email is string
             && request.auth.token.email.lower() == emailId
             && (resource == null || resource.data.email == request.auth.token.email.lower())
           )
         );
 
-      allow list: if isDirectoryAdmin();
+      allow list: if isBootstrapAdmin();
 
-      allow create: if isDirectoryAdmin()
+      allow create: if isBootstrapAdmin()
         && isValidEmailDocId(emailId)
         && isValidAppUser(incoming(), emailId);
 
-      allow update: if isDirectoryAdmin()
+      allow update: if isBootstrapAdmin()
         && isValidEmailDocId(emailId)
         && isValidAppUser(incoming(), emailId)
         && incoming().email == existing().email
         && incoming().diff(existing()).affectedKeys().hasOnly(appUserMutableFields());
 
-      allow delete: if false;
+      // Only Super Admin can delete users, and cannot delete the Super Admin account itself.
+      allow delete: if isBootstrapAdmin()
+        && isValidEmailDocId(emailId)
+        && emailId != 'thanajirath@optima-training.com';
     }
 
-    // --- Admin-Issued Hashed One-Time Password Setup Tokens ---
+    // --- Super-Admin-Issued Hashed One-Time Password Setup Tokens ---
     match /password_setup_tokens/{tokenHash} {
-      allow get, list: if isDirectoryAdmin();
+      allow get, list: if isBootstrapAdmin();
 
-      allow create: if isDirectoryAdmin()
+      allow create: if isBootstrapAdmin()
         && isValidTokenHash(tokenHash)
         && isValidSetupToken(incoming(), tokenHash)
         && incoming().usedAt == '';
 
-      allow update: if isDirectoryAdmin()
+      allow update: if isBootstrapAdmin()
         && isValidTokenHash(tokenHash)
         && isValidSetupToken(incoming(), tokenHash)
         && incoming().tokenHash == existing().tokenHash

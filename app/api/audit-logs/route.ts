@@ -1,5 +1,5 @@
 import { storageHandler } from "../../../db";
-import { requireApiAdmin } from "../../../lib/authorization";
+import { requireApiUser } from "../../../lib/authorization";
 import { activityPredicate } from "../../../lib/activity-filter";
 import { desc } from "../../../db/query";
 import { getDb } from "../../../db";
@@ -8,7 +8,7 @@ import { auditLogs } from "../../../db/schema";
 export const dynamic = "force-dynamic";
 
 async function handleGET(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   let predicate;
   try {

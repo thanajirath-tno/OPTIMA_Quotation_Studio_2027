@@ -81,12 +81,13 @@ class Query<R> implements PromiseLike<R[]> {private filter?:Predicate;private so
  async execute(){const ctx=await current(),hint=this.filter?.lookup;let rows=(await (hint&&hint.key===primary(this.table.tableName)&&typeof hint.value==='string'?ctx.rowsForPrimary(this.table.tableName,hint.value):ctx.rows(this.table.tableName))).filter(r=>!this.filter||this.filter(r));if(this.sort){const {field,direction}=this.sort;rows=rows.slice().sort((a,b)=>{const x=field.value(a) as string|number,y=field.value(b) as string|number;return x===y?0:(x<y?-1:1)*direction;});}rows=rows.slice(this.skip,this.skip+this.take);return rows.map(r=>this.selection?Object.fromEntries(Object.entries(this.selection).map(([key,col])=>[key,col.value(r)])):{...r}) as R[];}
  then<T1=R[],T2=never>(ok?:((rows:R[])=>T1|PromiseLike<T1>)|null,fail?:((error:unknown)=>T2|PromiseLike<T2>)|null):Promise<T1|T2>{return this.execute().then(ok,fail);}}
 class Write<R extends Row> implements PromiseLike<void>{conflict?:{target:Column;set:Row};filter?:Predicate;
- constructor(private table:Table<R>,private values:R[]|Row,private kind:'insert'|'update'){}
+ constructor(private table:Table<R>,private values:R[]|Row,private kind:'insert'|'update'|'delete'){}
  onConflictDoUpdate(conflict:{target:Column;set:Row}){this.conflict=conflict;return this;}where(filter:Predicate){this.filter=filter;return this;}
  async execute(){const ctx=context.getStore();if(!ctx)throw Error('Record writes require an atomic storage handler');const name=this.table.tableName;if(name==='audit_logs'&&this.kind==='insert'&&!this.conflict&&await ctx.appendAudit(this.values as R[]))return;let rows=(await ctx.rows(name)).slice();const changes:Array<{old?:Row;next:Row}>=[];
  const defaults=(r:Row)=>name==='audit_logs'?{documentId:null,documentNo:null,details:'',...r}:r;
  const apply=(row:Row,set:Row)=>({...row,...Object.fromEntries(Object.entries(set).map(([key,value])=>[key,typeof value==='function'?value(row):value]))});
  if(this.kind==='insert')for(const raw of this.values as R[]){const incoming=defaults(raw),pk=primary(name),index=rows.findIndex(r=>r[pk]===incoming[pk]);if(index>=0){if(!this.conflict)throw Error('Duplicate record '+name);const next=apply(rows[index],this.conflict.set);changes.push({old:rows[index],next});rows[index]=next;}else{changes.push({next:incoming});rows.push(incoming);}}
+ else if(this.kind==='delete'){if(!this.filter)throw Error('Delete requires a filter predicate');rows=rows.filter(row=>!this.filter!(row));}
  else rows=rows.map(row=>{if(!this.filter?.(row))return row;const next=apply(row,this.values as Row);changes.push({old:row,next});return next;});
  if(name==='documents'){const numbers=new Set();for(const row of rows){if(numbers.has(row.documentNo))throw Error('UNIQUE constraint failed: documents.document_no');numbers.add(row.documentNo);}for(const c of changes)guard(c.old as DocumentRow|undefined,c.next as DocumentRow,rows as DocumentRow[]);}
  if(name==='document_revisions'){const versions=new Set();for(const row of rows){const key=row.documentId+':'+row.revision;if(versions.has(key))throw Error('document_revisions version conflict');versions.add(key);}}
@@ -99,6 +100,7 @@ export function getDb(){return {
  select<S extends Projection|undefined=undefined>(selection?:S){return {from<T extends AnyTable>(table:T){return new Query<S extends Projection?Projected<S>:T['$inferSelect']>(table,selection);}};},
  insert<R extends Row>(table:Table<R>){return {values(value:Partial<R>|Partial<R>[]){return new Write(table,(Array.isArray(value)?value:[value]) as R[],'insert');}};},
  update<R extends Row>(table:Table<R>){return {set(value:Row){return new Write(table,value,'update');}};},
+ delete<R extends Row>(table:Table<R>){return {where(filter:Predicate){return new Write(table,{},'delete').where(filter);}};},
  async batch<const T extends readonly PromiseLike<unknown>[]>(commands:T):Promise<{[K in keyof T]:Awaited<T[K]>}>{const result:unknown[]=[];for(const cmd of commands)result.push(await cmd);return result as {[K in keyof T]:Awaited<T[K]>};},
  async statistics(){const ctx=await current();const counts=Object.fromEntries(recordTables.map(t=>[t.tableName,(ctx.manifest.tables[t.tableName]??[]).reduce((s,p)=>s+(p?.count??0),0)]));const payloadBytes=Object.values(ctx.manifest.tables).flat().reduce((s,p)=>s+(p?.bytes??0),0);return {...storageHealth(counts,payloadBytes),recovery:ctx.manifest.recovery??null};}
  };}

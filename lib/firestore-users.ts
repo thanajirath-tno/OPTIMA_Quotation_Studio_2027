@@ -352,6 +352,41 @@ export async function upsertFirestoreUser(
   }
 }
 
+export async function deleteFirestoreUser(
+  email: string,
+  idToken?: string,
+): Promise<{ ok: boolean; error?: string; detail?: string }> {
+  const cfg = getFirestoreRestConfig();
+  if (!cfg) return { ok: false, error: "FIRESTORE_NOT_CONFIGURED" };
+  const bearer = await resolveBearerToken(idToken);
+  if (!bearer) return { ok: false, error: "FIRESTORE_AUTH_MISSING" };
+
+  const normalized = normalizeEmailAddress(email);
+  if (!normalized) return { ok: false, error: "INVALID_EMAIL" };
+
+  try {
+    const url = `${documentsBaseUrl(cfg)}/app_users/${encodeURIComponent(normalized)}`;
+    const res = await fetch(url, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${bearer}`,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok && res.status !== 404) {
+      const text = await res.text().catch(() => "");
+      const detail = parseFirestoreErrorDetail(text, bearer, cfg);
+      console.error("Firestore app_users delete failed:", res.status, detail);
+      return { ok: false, error: `FIRESTORE_DELETE_${res.status}`, detail };
+    }
+    return { ok: true };
+  } catch (error) {
+    console.error("Firestore app_users delete error:", error);
+    return { ok: false, error: "FIRESTORE_NETWORK_ERROR" };
+  }
+}
+
 export async function recordFirestoreSetupToken(
   record: FirestoreSetupTokenRecord,
   idToken?: string,

@@ -1,5 +1,5 @@
 import { storageHandler } from "../../../db";
-import { requireApiAdmin } from "../../../lib/authorization";
+import { requireApiUser } from "../../../lib/authorization";
 import { asc } from "../../../db/query";
 import { getDb } from "../../../db";
 import { auditLogs, documents } from "../../../db/schema";
@@ -11,7 +11,7 @@ function csvCell(value: unknown) {
 }
 
 async function handleGET(request: Request) {
-  const auth = await requireApiAdmin(request);
+  const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
   try {
     const db = getDb();

@@ -10,14 +10,16 @@ import {
   Pencil,
   Search,
   ShieldCheck,
+  Trash2,
   User,
   Users,
   X,
 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
-import { readApiJson } from "../lib/api-read";
+import { fetchWithAuth, readApiJson } from "../lib/api-read";
 import { getFirebaseAuthClient } from "../lib/firebase-client";
 import {
+  deleteUserFromFirestoreClient,
   getFirebaseConsoleRulesUrl,
   listUsersFromFirestoreClient,
   recordSetupTokenToFirestoreClient,
@@ -145,12 +147,14 @@ function mergeServerAndClientUsers(
 export default function AccessManager({
   lang,
   email: currentEmail = "",
+  isSuperAdmin = true,
   onDirty,
   section = "all",
 }: {
   section?: "all" | "users" | "backup";
   lang: "th" | "en";
   email?: string;
+  isSuperAdmin?: boolean;
   onDirty?: (dirty: boolean) => void;
 }) {
   const th = lang === "th";
@@ -166,11 +170,13 @@ export default function AccessManager({
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<UserEntry | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [confirmDeleteEmail, setConfirmDeleteEmail] = useState("");
+  const [deletingEmail, setDeletingEmail] = useState("");
   const [invitingEmail, setInvitingEmail] = useState("");
   const [invitePreview, setInvitePreview] = useState<InvitePreviewState | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isSuperAdmin);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -317,6 +323,11 @@ export default function AccessManager({
 
   useEffect(() => {
     mounted.current = true;
+    if (!isSuperAdmin) {
+      return () => {
+        mounted.current = false;
+      };
+    }
     const genRef = generation;
     const timer = window.setTimeout(() => {
       if (mounted.current) {
@@ -329,10 +340,15 @@ export default function AccessManager({
       genRef.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isSuperAdmin]);
 
   useEffect(() => {
-    if (firestoreSynced || typeof window === "undefined" || window.location.hostname === "qa.invalid") {
+    if (
+      !isSuperAdmin ||
+      firestoreSynced ||
+      typeof window === "undefined" ||
+      window.location.hostname === "qa.invalid"
+    ) {
       return;
     }
     try {
@@ -347,7 +363,7 @@ export default function AccessManager({
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firestoreSynced]);
+  }, [firestoreSynced, isSuperAdmin]);
 
   const protectedUser = (u: UserEntry) =>
     !!u.protected || u.email.toLowerCase() === currentEmail.toLowerCase();
@@ -432,7 +448,7 @@ export default function AccessManager({
             active: entry.active,
             ...(clientWrite.ok ? { clientPersistedToFirestore: true } : {}),
           };
-      const r = await fetch("/api/users", {
+      const r = await fetchWithAuth("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...fbHeaders },
         body: JSON.stringify(payload),
@@ -563,7 +579,7 @@ export default function AccessManager({
     setStatus("");
     try {
       const fbHeaders = await getFirebaseAuthHeaders(currentEmail);
-      const response = await fetch("/api/users/invite", {
+      const response = await fetchWithAuth("/api/users/invite", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...fbHeaders },
         body: JSON.stringify({ email: targetEmail }),
@@ -629,6 +645,70 @@ export default function AccessManager({
     }
   }
 
+  async function deleteUser(targetEmail: string) {
+    if (busy || loading || loadError || deletingEmail) return;
+    const normalized = targetEmail.trim().toLowerCase();
+    const targetRow = users.find((u) => u.email.toLowerCase() === normalized);
+    if (
+      !targetRow ||
+      protectedUser(targetRow) ||
+      normalized === "thanajirath@optima-training.com"
+    ) {
+      return;
+    }
+    setDeletingEmail(normalized);
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      const clientDelete = await deleteUserFromFirestoreClient(normalized, currentEmail);
+      const fbHeaders = await getFirebaseAuthHeaders(currentEmail);
+      const response = await fetchWithAuth("/api/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", ...fbHeaders },
+        body: JSON.stringify({
+          email: normalized,
+          ...(clientDelete.ok ? { clientDeletedFromFirestore: true } : {}),
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+      };
+      if (!response.ok) {
+        throw Error(
+          data.error ||
+            (th ? "ไม่สามารถลบผู้ใช้ได้" : "Unable to delete user"),
+        );
+      }
+      if (!mounted.current) return;
+      remoteMetaRef.current.delete(normalized);
+      setUsers((previous) =>
+        previous.filter((u) => u.email.toLowerCase() !== normalized),
+      );
+      setConfirmDeleteEmail("");
+      setStatus(
+        (th ? "ลบผู้ใช้และยกเลิกเซสชันทั้งหมดแล้ว: " : "User removed and active sessions revoked: ") +
+          normalized,
+      );
+    } catch (e) {
+      if (mounted.current) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : th
+              ? "ไม่สามารถลบผู้ใช้ได้"
+              : "Unable to delete user",
+        );
+      }
+    } finally {
+      if (mounted.current) {
+        setDeletingEmail("");
+        setBusy(false);
+      }
+    }
+  }
+
   function handleEditSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing || busy) return;
@@ -647,9 +727,9 @@ export default function AccessManager({
   return (
     <section className="access-manager">
       <section
-        hidden={section === "backup"}
+        hidden={section === "backup" || !isSuperAdmin}
         className="panel form-section access-panel"
-        aria-busy={loading || busy || !!invitingEmail}
+        aria-busy={loading || busy || !!invitingEmail || !!deletingEmail}
       >
         <div className="section-heading">
           <div className="section-heading-icon">
@@ -659,8 +739,8 @@ export default function AccessManager({
             <h2>{th ? "ผู้ใช้และสิทธิ์การใช้งาน" : "Users and access"}</h2>
             <p>
               {th
-                ? "จัดการผู้ใช้ @optima-training.com ส่งอีเมลเชิญพร้อมลิงก์ตั้งรหัสผ่าน และแก้ไขสิทธิ์ได้จากแต่ละรายการ"
-                : "Manage @optima-training.com users, send branded password setup emails, and edit access directly in each entry."}
+                ? "เฉพาะ Super Admin เท่านั้นที่เพิ่ม แก้ไข หรือลบผู้ใช้ได้ ผู้ใช้ที่เปิดใช้งานทุกคนมีสิทธิ์ใช้งานเอกสาร ข้อมูลบริษัท ลายเซ็น 50 ทวิ ประวัติ และสำรองข้อมูลเท่าเทียมกัน"
+                : "Only the Super Admin can add, edit, or delete users. All active users have equal access to documents, company & signature settings, 50 Tawi, activity logs, and backups."}
             </p>
           </div>
           <span className="access-count">
@@ -674,18 +754,20 @@ export default function AccessManager({
               <span>USER</span>
             </span>
             <span>
-              {th ? "จัดการเอกสารและการตั้งค่าส่วนตัว" : "Documents and personal settings"}
+              {th
+                ? "ใช้งานทุกฟีเจอร์ในระบบได้ครบ (เอกสาร ลายเซ็น บริษัท ลูกค้า 50 ทวิ ประวัติ สำรองข้อมูล)"
+                : "Full workspace access (documents, signature, company, directory, 50 Tawi, activity, backups)"}
             </span>
           </p>
           <p>
             <span className="access-role admin">
               <ShieldCheck size={13} aria-hidden="true" />
-              <span>ADMIN</span>
+              <span>SUPER ADMIN</span>
             </span>
             <span>
               {th
-                ? "รวมถึงจัดการผู้ใช้ บริษัท ประวัติ และสำรองข้อมูล"
-                : "Also manages users, company settings, activity and backups"}
+                ? "สิทธิ์เดียวที่สามารถเพิ่ม แก้ไข ส่งคำเชิญ และลบผู้ใช้งานในระบบได้"
+                : "Exclusive permission to add, edit, invite, and delete users"}
             </span>
           </p>
         </div>
@@ -1040,6 +1122,7 @@ export default function AccessManager({
                         protectedUser(u)
                       }
                       onClick={() => {
+                        setConfirmDeleteEmail("");
                         setEditing({ ...u });
                         setConfirming(false);
                         setStatus("");
@@ -1050,7 +1133,63 @@ export default function AccessManager({
                       <Pencil />
                       <span>{th ? "แก้ไข" : "Edit"}</span>
                     </button>
+                    {!protectedUser(u) && (
+                      <button
+                        type="button"
+                        className="button danger access-delete-button"
+                        disabled={
+                          busy ||
+                          loading ||
+                          !!loadError ||
+                          !!editing ||
+                          !!email.trim() ||
+                          !!deletingEmail
+                        }
+                        onClick={() => {
+                          setConfirmDeleteEmail(
+                            confirmDeleteEmail === u.email ? "" : u.email,
+                          );
+                          setStatus("");
+                          setError("");
+                        }}
+                        aria-label={(th ? "ลบ " : "Delete ") + u.email}
+                      >
+                        <Trash2 size={14} />
+                        <span>{th ? "ลบ" : "Delete"}</span>
+                      </button>
+                    )}
                   </div>
+                  {confirmDeleteEmail === u.email && (
+                    <div className="access-confirm" role="alert">
+                      <span>
+                        {th
+                          ? `ยืนยันลบผู้ใช้ ${u.email} ออกจากระบบอย่างถาวรหรือไม่? เซสชันที่ใช้งานอยู่จะถูกยกเลิกทันที`
+                          : `Permanently delete ${u.email}? Any active sessions for this user will be revoked immediately.`}
+                      </span>{" "}
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={busy || !!deletingEmail}
+                        onClick={() => setConfirmDeleteEmail("")}
+                      >
+                        {th ? "ยกเลิก" : "Cancel"}
+                      </button>{" "}
+                      <button
+                        type="button"
+                        className="button danger"
+                        disabled={busy || !!deletingEmail}
+                        onClick={() => void deleteUser(u.email)}
+                      >
+                        {deletingEmail === u.email
+                          ? th
+                            ? "กำลังลบ…"
+                            : "Deleting…"
+                          : th
+                            ? "ยืนยันลบผู้ใช้"
+                            : "Confirm delete"}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </article>
@@ -1169,7 +1308,7 @@ export default function AccessManager({
         >
           {th ? "คู่มือปฏิบัติงานและกู้คืนระบบ" : "Operations and recovery guide"}
         </a>
-        <BackupRestore lang={lang} onComplete={load} />
+        <BackupRestore lang={lang} onComplete={isSuperAdmin ? load : async () => {}} />
       </section>
     </section>
   );
