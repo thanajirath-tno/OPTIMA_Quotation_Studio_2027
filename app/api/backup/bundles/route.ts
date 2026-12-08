@@ -35,7 +35,7 @@ async function handlePOST(request:Request) {
     const count={metadataEstimate:c.documents*2048+c.document_revisions*192+c.audit_logs*192+c.app_users*1024+c.document_sequences*512,n:Object.values(c).reduce((s,n)=>s+n,0)};
     if(count.metadataEstimate>MAX_PLAN_BYTES)throw new Error("Snapshot metadata exceeds the safe capture budget; use provider recovery");
     if(count.n>MAX_RECORDS)throw new Error("Bundle exceeds the 100,000-record supported snapshot limit; use provider recovery");
-    const {payload:_payload,...metadata}=getTableColumns(documents);
+    const metadata={...getTableColumns(documents)};delete (metadata as Record<string,unknown>).payload;
     const [docs,revisions,logs,users,sequences,withholding]=await db.batch([
       db.select({...metadata,payloadBytes:byteLength(documents.payload)}).from(documents).orderBy(asc(documents.id)).limit(MAX_RECORDS+1),
       db.select({id:documentRevisions.id,payloadBytes:byteLength(documentRevisions.payload)}).from(documentRevisions).orderBy(asc(documentRevisions.id)).limit(MAX_RECORDS+1),
@@ -71,7 +71,7 @@ async function handleGET(request:Request) {
         let payload=current?.revision===pointer.revision?current.payload:null;
         if(!payload){const [history]=await db.select().from(documentRevisions).where(and(eq(documentRevisions.documentId,String(pointer.id)),eq(documentRevisions.revision,Number(pointer.revision)))).limit(1);payload=history?.payload??null;}
         if(!payload)throw new Error("Captured document revision is unavailable. Start a new backup; do not use an incomplete set.");
-        const {payloadBytes:_size,...metadata}=pointer;tables.docs.push({...metadata,payload});
+        const metadata={...pointer};delete metadata.payloadBytes;tables.docs.push({...metadata,payload});
       }
     }else if(part.table==="revisions"||part.table==="logs") {
       const table=part.table==="revisions"?documentRevisions:auditLogs;

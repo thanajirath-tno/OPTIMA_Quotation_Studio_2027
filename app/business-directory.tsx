@@ -15,7 +15,7 @@ export function DirectoryPicker({lang,disabled,currency,priceMode,onCustomer,onS
  {onService&&<div className="directory-picker-row"><label className="field"><span>{th?'หลักสูตร / บริการที่บันทึกไว้':'Saved course / service'}</span><select disabled={busy||disabled} value={serviceId} onChange={e=>setServiceId(e.target.value)}><option value="">{th?'เลือกรายการ':'Select service'}</option>{directory.services.filter(s=>s.active&&(s.mode==='TEXT'||s.currency===currency&&s.priceMode===priceMode)).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><button type="button" className="button" disabled={!service||disabled||busy} onClick={()=>service&&onService(serviceItem(service,uid()))}>{th?'เพิ่มรายการจากคลัง':'Add saved service'}</button></div>}
  <small>{th?'จัดการข้อมูลกลางใน Settings · รายการที่มีราคาเลือกตามสกุลเงินและฐาน VAT ของเอกสาร · ตรวจราคาก่อนออกเอกสาร':'Manage master data in Settings. Priced services match this document’s currency and VAT basis. Review copied prices before issuing.'}</small></>}</section>;
 }
-export default function BusinessDirectoryPanel({lang,role,onDirty}:{lang:'th'|'en';role:'ADMIN'|'USER';onDirty:(dirty:boolean)=>void}){
+export default function BusinessDirectoryPanel({lang,onDirty}:{lang:'th'|'en';role:'ADMIN'|'USER';onDirty:(dirty:boolean)=>void}){
  const th=lang==='th',[directory,setDirectory]=useState(emptyDirectory),[customer,setCustomer]=useState<CustomerEntry|null>(null),[service,setService]=useState<ServiceEntry|null>(null),[query,setQuery]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const dirty=!!customer||!!service;
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);

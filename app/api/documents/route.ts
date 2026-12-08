@@ -17,7 +17,7 @@ import { validateDocumentFields } from "../../../lib/document-validation";
 export const dynamic = "force-dynamic";
 const VALID_STATUS = new Set(["DRAFT", "ISSUED", "PAID"]);
 function requestFingerprint(payload: Record<string, unknown>) {
-  const {id: _id, revision: _revision, requestId: _request, ...business} = payload;
+  const business = { ...payload }; delete business.id; delete business.revision; delete business.requestId;
   const sort = (value: unknown): unknown => Array.isArray(value) ? value.map(sort) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, sort(entry)])) : value;
   return JSON.stringify(sort(business));
 }

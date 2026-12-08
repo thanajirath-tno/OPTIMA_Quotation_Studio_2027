@@ -35,7 +35,7 @@ export default function RichTextSurface({value,doc,onChange,lang,label,itemDescr
   useEffect(()=>{if(!editor)return;const signature=JSON.stringify({value,doc});if(signature===incoming.current)return;incoming.current=signature;const next=matchingRich(doc,value)??plainRich(value);editor.commands.setContent(next,{emitUpdate:false});setError('');},[editor,value,doc]);
   const command=(run:()=>void)=>{if(!editor||disabled)return;run();};
   const button=(name:string,Icon:typeof Bold,run:()=>void,pressed?:boolean)=><button key={name} type="button" title={name} aria-label={name} aria-pressed={pressed} disabled={!editor||disabled} onMouseDown={e=>e.preventDefault()} onClick={()=>command(run)}><Icon size={16}/></button>;
-  const indent=(direction:1|-1)=>{if(!editor)return;if(editor.isActive('listItem')){direction===1?editor.chain().focus().sinkListItem('listItem').run():editor.chain().focus().liftListItem('listItem').run();}else{editor.chain().focus().updateAttributes('paragraph',{indent:Math.min(6,Math.max(0,Number(editor.getAttributes('paragraph').indent??0)+direction))}).run();}};
+  const indent=(direction:1|-1)=>{if(!editor)return;if(editor.isActive('listItem')){if(direction===1){editor.chain().focus().sinkListItem('listItem').run();}else{editor.chain().focus().liftListItem('listItem').run();}}else{editor.chain().focus().updateAttributes('paragraph',{indent:Math.min(6,Math.max(0,Number(editor.getAttributes('paragraph').indent??0)+direction))}).run();}};
   return <>
     <div className="rich-toolbar" role="toolbar" aria-label={lang==='th'?`จัดรูปแบบ ${label}`:`Format ${label}`}>
       <span className="rich-tool-group">

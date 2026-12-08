@@ -1,6 +1,7 @@
 "use client";
 
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChangeEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Check, Cloud, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { getFirebaseAuthClient, testFirestoreConnection } from "../lib/firebase-client";
@@ -350,7 +351,24 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   const toolbarRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLElement>(null);
   const pendingItemFocus = useRef<string | null>(null);
+  const [editorStage,setEditorStage]=useState<EditorStage>("details");
+  const [previewMode,setPreviewMode]=useState<"split"|"edit"|"preview">("split");
+  const [previewZoom,setPreviewZoom]=useState<"fit"|"actual">("fit");
+  const [expandedItem,setExpandedItem]=useState<string>(initialState.items[0]?.id??"");
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const lastEditorIdentity=useRef({id:state.id,type:state.documentType,first:state.items[0]?.id});
+  useEffect(()=>{const prior=lastEditorIdentity.current;if(prior.type!==state.documentType||prior.id!==state.id&&prior.first!==state.items[0]?.id){setEditorStage("details");setExpandedItem(state.items[0]?.id??"");}else if(expandedItem&&!state.items.some(item=>item.id===expandedItem)){setExpandedItem(state.items[0]?.id??"");}lastEditorIdentity.current={id:state.id,type:state.documentType,first:state.items[0]?.id};},[state.id,state.documentType,state.items,expandedItem]);
+  const workspacePositions=useRef<Record<string,number>>({edit:0,split:0,preview:0});
+  const changePreviewMode=(mode:"edit"|"split"|"preview")=>{workspacePositions.current[previewMode]=window.scrollY;setPreviewMode(mode);requestAnimationFrame(()=>window.scrollTo({top:workspacePositions.current[mode]??0,behavior:"instant"}));};
+  const [view, setView] = useState<"pricing" | "builder" | "documents" | "logs" | "settings" | "withholding">("pricing");
+  const activeView = useRef(view);
   useEffect(() => {
+    if (activeView.current !== view && typeof window !== "undefined" && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    activeView.current = view;
+  }, [view]);
+  useIsomorphicLayoutEffect(() => {
     const menu = menuRef.current, toolbar = toolbarRef.current;
     if (!menu || !toolbar) return;
     let frame = 0, disposed = false;
@@ -360,9 +378,12 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       const menuHeight = Math.ceil(menu.getBoundingClientRect().height);
       const toolbarHeight = Math.ceil(toolbar.getBoundingClientRect().height);
       const pinnedToolbar = getComputedStyle(toolbar).position === "sticky";
-      root.style.setProperty("--workspace-menu-height", `${menuHeight}px`);
-      root.style.setProperty("--workspace-toolbar-height", `${toolbarHeight}px`);
-      root.style.setProperty("--workspace-preview-top", `${menuHeight + (pinnedToolbar ? toolbarHeight + 8 : 0) + 12}px`);
+      const nextMenu = `${menuHeight}px`;
+      const nextToolbar = `${toolbarHeight}px`;
+      const nextPreviewTop = `${menuHeight + (pinnedToolbar ? toolbarHeight + 8 : 0) + 12}px`;
+      if (root.style.getPropertyValue("--workspace-menu-height") !== nextMenu) root.style.setProperty("--workspace-menu-height", nextMenu);
+      if (root.style.getPropertyValue("--workspace-toolbar-height") !== nextToolbar) root.style.setProperty("--workspace-toolbar-height", nextToolbar);
+      if (root.style.getPropertyValue("--workspace-preview-top") !== nextPreviewTop) root.style.setProperty("--workspace-preview-top", nextPreviewTop);
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(update); };
     update();
@@ -378,19 +399,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       window.removeEventListener("afterprint", schedule);
       window.visualViewport?.removeEventListener("resize", schedule);
     };
-  }, []);
-  const [editorStage,setEditorStage]=useState<EditorStage>("details");
-  const [previewMode,setPreviewMode]=useState<"split"|"edit"|"preview">("split");
-  const [previewZoom,setPreviewZoom]=useState<"fit"|"actual">("fit");
-  const [expandedItem,setExpandedItem]=useState<string>(initialState.items[0]?.id??"");
-  const [filtersOpen,setFiltersOpen]=useState(false);
-  const lastEditorIdentity=useRef({id:state.id,type:state.documentType,first:state.items[0]?.id});
-  useEffect(()=>{const prior=lastEditorIdentity.current;if(prior.type!==state.documentType||prior.id!==state.id&&prior.first!==state.items[0]?.id){setEditorStage("details");setExpandedItem(state.items[0]?.id??"");}else if(expandedItem&&!state.items.some(item=>item.id===expandedItem)){setExpandedItem(state.items[0]?.id??"");}lastEditorIdentity.current={id:state.id,type:state.documentType,first:state.items[0]?.id};},[state.id,state.documentType,state.items,expandedItem]);
-  const workspacePositions=useRef<Record<string,number>>({edit:0,split:0,preview:0});
-  const changePreviewMode=(mode:"edit"|"split"|"preview")=>{workspacePositions.current[previewMode]=window.scrollY;setPreviewMode(mode);requestAnimationFrame(()=>window.scrollTo({top:workspacePositions.current[mode]??0,behavior:"instant"}));};
-  const [view, setView] = useState<"pricing" | "builder" | "documents" | "logs" | "settings" | "withholding">("pricing");
-  const activeView = useRef(view);
-  useEffect(() => { activeView.current = view; }, [view]);
+  }, [view, previewMode]);
   const duplicateInFlight = useRef(false);
   const [duplicating, setDuplicating] = useState(false);
   const restoredQuotation = initialState.documentType === "QUOTATION" ? initialState : initialDrafts.QUOTATION;
@@ -1368,7 +1377,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           {view === "pricing" && <div className="pricing-topbar-buttons"><button type="button" className="button primary" onClick={() => createFromPricing(pricingDraftFromValues(pricingValues, state.lang))} aria-label={state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}><ArrowRight/><span className="desktop-label">{state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}</span><span className="mobile-label">{state.lang === "th" ? "สร้างเอกสาร" : "Create"}</span></button></div>}
           {view === "builder" && <><button className="button ghost" aria-label={t.newDoc} disabled={saving} onClick={startNewDocument}><span className="desktop-label">{t.newDoc}</span><span className="mobile-label">{state.lang === "th" ? "ใหม่" : "New"}</span></button>{state.id && !state.cancelled && !state.historyVersion && <button type="button" className="button duplicate-action" aria-label={duplicateLabel} title={state.lang === "th" ? "ทำสำเนาจากฉบับที่บันทึกไว้" : "Duplicate the saved version"} disabled={duplicateDisabled} onClick={() => void duplicateDocument(state.id!)}><Copy aria-hidden="true"/><span>{duplicateShortLabel}</span></button>}<button className="button" aria-label={t.print} disabled={saving || loading || readingSignature} onClick={() => setPrintOptionsOpen(true)}><Printer/><span className="desktop-label">{t.print}</span><span className="mobile-label">PDF</span></button><button className="button primary" aria-label={saving ? t.saving : t.save} disabled={saving || loading || duplicating || readingSignature || state.cancelled || state.historyVersion} onClick={saveDocument}><Save/><span className="desktop-label">{saving ? t.saving : t.save}</span><span className="mobile-label">{saving ? "…" : state.lang === "th" ? "บันทึก" : "Save"}</span></button></>}
         </div>
-        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');requestAnimationFrame(()=>editorRef.current?.scrollIntoView?.({block:"start",behavior:"instant"}));}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{(['edit','split','preview'] as const).map(mode=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{(state.lang==='th'?{edit:'แก้ไข',split:'แบ่งหน้าจอ',preview:'ตรวจเอกสาร'}:{edit:'Edit',split:'Split view',preview:'Full preview'})[mode]}</button>)}</div></div>}
+        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');const editor=editorRef.current;if(editor){if(editor.scrollTop>0)editor.scrollTop=0;const topOffset=Number.parseFloat(menuRef.current?.parentElement?.style.getPropertyValue("--workspace-preview-top")||"")||190;const rect=editor.getBoundingClientRect();if(rect.top<topOffset-8&&typeof window!=="undefined"){window.scrollTo({top:Math.max(0,window.scrollY+rect.top-topOffset),behavior:"instant"});}}}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{(['edit','split','preview'] as const).map(mode=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{(state.lang==='th'?{edit:'แก้ไข',split:'แบ่งหน้าจอ',preview:'ตรวจเอกสาร'}:{edit:'Edit',split:'Split view',preview:'Full preview'})[mode]}</button>)}</div></div>}
       </header>
       {status && <div className="status" role="status"><span>{status}</span><button type="button" aria-label={state.lang === "th" ? "ปิดการแจ้งเตือน" : "Dismiss"} onClick={() => setStatus("")}>×</button></div>}
       {view === "builder" && !status && autoSaveFeedback !== "hidden" && (
@@ -1610,25 +1619,32 @@ function DocumentPreview({ state, summary, sigSrc, previewZoom = "fit" }: { stat
   const paperRef = useRef<HTMLElement>(null);
   const [scale, setScale] = useState(1);
   const [stageHeight, setStageHeight] = useState(A4_HEIGHT_PX);
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const shell = shellRef.current;
     const paper = paperRef.current;
     if (!shell || !paper) return;
     let frame = 0;
+    let disposed = false;
     const update = () => {
+      if (disposed) return;
       const style = window.getComputedStyle(shell);
       const availableWidth = shell.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
       const nextScale = Math.min(1, Math.max(0, availableWidth) / A4_WIDTH_PX);
       const effectiveScale = previewZoom === "actual" ? 1 : nextScale;
-      setScale(nextScale);
-      setStageHeight(Math.max(A4_HEIGHT_PX * effectiveScale, paper.getBoundingClientRect().height));
+      const nextHeight = Math.max(A4_HEIGHT_PX * effectiveScale, paper.getBoundingClientRect().height);
+      setScale((prev) => (Math.abs(prev - nextScale) < 0.002 ? prev : nextScale));
+      setStageHeight((prev) => (Math.abs(prev - nextHeight) < 1 ? prev : nextHeight));
+    };
+    const schedule = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(update);
     };
     update();
-    frame = window.requestAnimationFrame(update);
-    const observer = new ResizeObserver(update);
-    observer.observe(shell);
-    observer.observe(paper);
-    return () => { window.cancelAnimationFrame(frame); observer.disconnect(); };
+    schedule();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    observer?.observe(shell);
+    observer?.observe(paper);
+    return () => { disposed = true; window.cancelAnimationFrame(frame); observer?.disconnect(); };
   }, [previewZoom]);
   return <div className="paper-shell" ref={shellRef}><div className="paper-stage" style={{ width: A4_WIDTH_PX * (previewZoom === "actual" ? 1 : scale), height: stageHeight }}><article className="paper" ref={paperRef} style={{ zoom: scale }}>
     <DocumentHeader state={state} labels={t} className="doc-header-main"/>

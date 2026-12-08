@@ -200,11 +200,12 @@ export default function AccessManager({
     onDirty?.(dirty);
   }, [dirty, onDirty]);
 
+  const editingEmail = editing?.email;
   useEffect(() => {
-    if (editing) {
+    if (editingEmail) {
       editRole.current?.focus();
     }
-  }, [editing?.email]);
+  }, [editingEmail]);
 
   async function load(showSpinner = true) {
     const id = ++generation.current;
