@@ -14,9 +14,16 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { readApiJson } from "../lib/api-read";
 import { getFirebaseAuthClient } from "../lib/firebase-client";
+import {
+  getFirebaseConsoleRulesUrl,
+  listUsersFromFirestoreClient,
+  recordSetupTokenToFirestoreClient,
+  upsertUserToFirestoreClient,
+  type ClientFirestoreAppUser,
+} from "../lib/firestore-users-client";
 
 type IdentityConflict = {
   attemptedUid: string;
@@ -29,6 +36,7 @@ type UserEntry = {
   role: "USER" | "ADMIN";
   active: boolean;
   protected?: boolean;
+  updatedAt?: string;
   authLinked?: boolean;
   inviteSentAt?: string | null;
   identityConflict?: IdentityConflict | null;
@@ -49,7 +57,9 @@ type InvitePreviewState = {
   error?: string;
 };
 
-async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
+async function getFirebaseAuthHeaders(
+  expectedEmail?: string,
+): Promise<Record<string, string>> {
   if (typeof window === "undefined" || window.location.hostname === "qa.invalid") {
     return {};
   }
@@ -61,11 +71,75 @@ async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
         new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
       ]);
     }
-    const token = await auth.currentUser?.getIdToken();
+    const current = auth.currentUser;
+    if (!current) return {};
+    const expected = expectedEmail?.trim().toLowerCase() ?? "";
+    const fbEmail = current.email?.trim().toLowerCase() ?? "";
+    if (expected && fbEmail && fbEmail !== expected) {
+      return {};
+    }
+    const token = await current.getIdToken();
     return token ? { "X-Firebase-Id-Token": token } : {};
   } catch {
     return {};
   }
+}
+
+function mergeServerAndClientUsers(
+  serverUsers: UserEntry[],
+  clientUsers: ClientFirestoreAppUser[],
+  serverSynced: boolean,
+): UserEntry[] {
+  const byEmail = new Map<string, UserEntry>();
+  for (const row of serverUsers) {
+    byEmail.set(row.email.toLowerCase(), row);
+  }
+  for (const remote of clientUsers) {
+    const key = remote.email.toLowerCase();
+    if (!key || key === "bootstrap-admin@example.invalid") continue;
+    const existing = byEmail.get(key);
+    if (!existing) {
+      byEmail.set(key, {
+        email: key,
+        role: remote.role,
+        active: remote.active,
+        updatedAt: remote.updatedAt,
+        authLinked: Boolean(remote.authProviderUid),
+        inviteSentAt: remote.inviteSentAt || null,
+        identityConflict: null,
+      });
+    } else if (existing.protected) {
+      byEmail.set(key, {
+        ...existing,
+        updatedAt: existing.updatedAt || remote.updatedAt,
+        authLinked: existing.authLinked || Boolean(remote.authProviderUid),
+        inviteSentAt: existing.inviteSentAt || remote.inviteSentAt || null,
+      });
+    } else {
+      const remoteIsNewer =
+        !serverSynced ||
+        (Boolean(remote.updatedAt) &&
+          (!existing.updatedAt || remote.updatedAt >= existing.updatedAt));
+      byEmail.set(key, {
+        ...existing,
+        role: remoteIsNewer ? remote.role : existing.role,
+        active: remoteIsNewer ? remote.active : existing.active,
+        updatedAt: remoteIsNewer ? remote.updatedAt : existing.updatedAt,
+        authLinked: existing.authLinked || Boolean(remote.authProviderUid),
+        inviteSentAt:
+          (remoteIsNewer ? remote.inviteSentAt : existing.inviteSentAt) ||
+          existing.inviteSentAt ||
+          remote.inviteSentAt ||
+          null,
+      });
+    }
+  }
+  const all = Array.from(byEmail.values());
+  const protectedRows = all.filter((u) => u.protected);
+  const regularRows = all
+    .filter((u) => !u.protected)
+    .sort((a, b) => a.email.localeCompare(b.email));
+  return [...protectedRows, ...regularRows];
 }
 
 export default function AccessManager({
@@ -85,6 +159,7 @@ export default function AccessManager({
   const [mailProvider, setMailProvider] = useState<MailProviderInfo | null>(null);
   const [firestoreSynced, setFirestoreSynced] = useState<boolean>(true);
   const [firestoreError, setFirestoreError] = useState<string>("");
+  const [firestoreDetail, setFirestoreDetail] = useState<string>("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserEntry["role"]>("USER");
   const [sendWelcomeOnAdd, setSendWelcomeOnAdd] = useState(true);
@@ -102,6 +177,9 @@ export default function AccessManager({
   const generation = useRef(0);
   const mounted = useRef(true);
   const editRole = useRef<HTMLSelectElement | null>(null);
+  const remoteMetaRef = useRef<
+    Map<string, { authProviderUid: string; legacyUserId: string }>
+  >(new Map());
   const original = users.find((u) => u.email === editing?.email);
   const dirty =
     !!email.trim() ||
@@ -129,15 +207,19 @@ export default function AccessManager({
       setLoadError("");
     }
     try {
-      const fbHeaders = await getFirebaseAuthHeaders();
-      const { response, data } = await readApiJson<{
-        users?: UserEntry[];
-        providerConfigured?: boolean;
-        mailProvider?: MailProviderInfo;
-        firestoreSynced?: boolean;
-        firestoreError?: string;
-        error?: string;
-      }>("/api/users", undefined, Object.keys(fbHeaders).length ? fbHeaders : undefined);
+      const fbHeaders = await getFirebaseAuthHeaders(currentEmail);
+      const [{ response, data }, clientResult] = await Promise.all([
+        readApiJson<{
+          users?: UserEntry[];
+          providerConfigured?: boolean;
+          mailProvider?: MailProviderInfo;
+          firestoreSynced?: boolean;
+          firestoreError?: string;
+          firestoreDetail?: string;
+          error?: string;
+        }>("/api/users", undefined, Object.keys(fbHeaders).length ? fbHeaders : undefined),
+        listUsersFromFirestoreClient(currentEmail),
+      ]);
       if (
         !response.ok ||
         !Array.isArray(data.users) ||
@@ -153,16 +235,75 @@ export default function AccessManager({
         );
       }
       if (mounted.current && id === generation.current) {
-        setUsers(data.users);
+        if (clientResult.ok) {
+          const nextMeta = new Map<
+            string,
+            { authProviderUid: string; legacyUserId: string }
+          >();
+          for (const remote of clientResult.users) {
+            nextMeta.set(remote.email.toLowerCase(), {
+              authProviderUid: remote.authProviderUid,
+              legacyUserId: remote.legacyUserId,
+            });
+          }
+          remoteMetaRef.current = nextMeta;
+        }
+        const serverSynced = data.firestoreSynced !== false;
+        const merged = clientResult.ok
+          ? mergeServerAndClientUsers(data.users, clientResult.users, serverSynced)
+          : data.users;
+        setUsers(merged);
         if (typeof data.providerConfigured === "boolean") {
           setProviderConfigured(data.providerConfigured);
         }
         if (data.mailProvider) {
           setMailProvider(data.mailProvider);
         }
-        if (typeof data.firestoreSynced === "boolean") {
-          setFirestoreSynced(data.firestoreSynced);
-          setFirestoreError(data.firestoreSynced ? "" : (data.firestoreError ?? ""));
+
+        const synced = serverSynced || clientResult.ok;
+        setFirestoreSynced(synced);
+        if (synced) {
+          setFirestoreError("");
+          setFirestoreDetail("");
+          const normalizedCurrent = currentEmail.trim().toLowerCase();
+          if (
+            clientResult.ok &&
+            normalizedCurrent === "thanajirath@optima-training.com" &&
+            !clientResult.users.some(
+              (u) => u.email === normalizedCurrent && u.role === "ADMIN" && u.active,
+            )
+          ) {
+            const fbUid = getFirebaseAuthClient().currentUser?.uid ?? "";
+            void upsertUserToFirestoreClient(
+              {
+                email: normalizedCurrent,
+                role: "ADMIN",
+                active: true,
+                authProviderUid: fbUid,
+                legacyUserId: fbUid,
+                inviteSentAt: "",
+                updatedAt: new Date().toISOString(),
+                updatedByEmail: normalizedCurrent,
+              },
+              normalizedCurrent,
+            );
+          }
+        } else {
+          const isPermissionDenied =
+            data.firestoreError === "FIRESTORE_READ_403" ||
+            clientResult.code === "permission-denied";
+          setFirestoreError(
+            isPermissionDenied
+              ? "FIRESTORE_READ_403"
+              : data.firestoreError || clientResult.code || "FIRESTORE_UNAVAILABLE",
+          );
+          const clientDetail =
+            clientResult.code && clientResult.code !== "not-browser"
+              ? `sdk=${clientResult.code}${clientResult.tokenEmail ? ` (${clientResult.tokenEmail})` : ""}`
+              : "";
+          setFirestoreDetail(
+            [data.firestoreDetail, clientDetail].filter(Boolean).join(" · "),
+          );
         }
       }
     } catch (e) {
@@ -253,18 +394,43 @@ export default function AccessManager({
     setError("");
     setStatus("");
     try {
-      const fbHeaders = await getFirebaseAuthHeaders();
+      const existingRow = users.find((u) => u.email.toLowerCase() === normalized);
+      const existingMeta = remoteMetaRef.current.get(normalized);
+      const nowIso = new Date().toISOString();
+      const isProtectedTarget =
+        Boolean(existingRow?.protected) ||
+        normalized === currentEmail.trim().toLowerCase() ||
+        normalized === "thanajirath@optima-training.com";
+      const clientWrite = isProtectedTarget
+        ? ({ ok: false, code: "protected-account", message: "Protected account" } as const)
+        : await upsertUserToFirestoreClient(
+            {
+              email: normalized,
+              role: entry.role,
+              active: entry.active,
+              authProviderUid: existingMeta?.authProviderUid ?? "",
+              legacyUserId: existingMeta?.legacyUserId ?? "",
+              inviteSentAt: existingRow?.inviteSentAt ?? "",
+              updatedAt: nowIso,
+              updatedByEmail: currentEmail,
+            },
+            currentEmail,
+          );
+
+      const fbHeaders = await getFirebaseAuthHeaders(currentEmail);
       const payload = adding
         ? {
             email: normalized,
             role: entry.role,
             active: entry.active,
             sendInvite: sendWelcomeOnAdd,
+            ...(clientWrite.ok ? { clientPersistedToFirestore: true } : {}),
           }
         : {
             email: normalized,
             role: entry.role,
             active: entry.active,
+            ...(clientWrite.ok ? { clientPersistedToFirestore: true } : {}),
           };
       const r = await fetch("/api/users", {
         method: "POST",
@@ -275,6 +441,7 @@ export default function AccessManager({
         code?: string;
         error?: string;
         inviteSentAt?: string | null;
+        persistedToFirestore?: boolean;
         invite?: {
           sent: boolean;
           provider: "resend" | "smtp" | "none";
@@ -282,6 +449,14 @@ export default function AccessManager({
           setupUrl?: string;
           emailPreview?: { subject: string; html: string; text: string };
           error?: string;
+          setupTokenRecord?: {
+            tokenHash: string;
+            email: string;
+            createdByEmail: string;
+            createdAt: string;
+            expiresAt: string;
+            usedAt: string;
+          };
         };
       };
       if (!r.ok) {
@@ -294,6 +469,32 @@ export default function AccessManager({
         }
         throw Error(data.error || "Unable to save access");
       }
+      if (clientWrite.ok) {
+        setFirestoreSynced(true);
+        setFirestoreError("");
+        setFirestoreDetail("");
+        if (data.invite?.setupTokenRecord) {
+          void recordSetupTokenToFirestoreClient(
+            data.invite.setupTokenRecord,
+            currentEmail,
+          );
+        }
+        if (data.invite?.inviteSentAt) {
+          void upsertUserToFirestoreClient(
+            {
+              email: normalized,
+              role: entry.role,
+              active: entry.active,
+              authProviderUid: existingMeta?.authProviderUid ?? "",
+              legacyUserId: existingMeta?.legacyUserId ?? "",
+              inviteSentAt: data.invite.inviteSentAt,
+              updatedAt: new Date().toISOString(),
+              updatedByEmail: currentEmail,
+            },
+            currentEmail,
+          );
+        }
+      }
       // The successful write is authoritative. A separate list refresh must not report it as a failed save.
       if (!mounted.current) return;
       setUsers((previous) => {
@@ -303,6 +504,7 @@ export default function AccessManager({
           email: normalized,
           role: entry.role,
           active: entry.active,
+          updatedAt: nowIso,
           inviteSentAt:
             data.invite?.inviteSentAt ?? data.inviteSentAt ?? prevRow?.inviteSentAt ?? null,
         };
@@ -360,7 +562,7 @@ export default function AccessManager({
     setError("");
     setStatus("");
     try {
-      const fbHeaders = await getFirebaseAuthHeaders();
+      const fbHeaders = await getFirebaseAuthHeaders(currentEmail);
       const response = await fetch("/api/users/invite", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...fbHeaders },
@@ -587,12 +789,12 @@ export default function AccessManager({
             <span>
               {firestoreError === "FIRESTORE_READ_403"
                 ? th
-                  ? "บัญชีนี้ยังไม่ได้รับสิทธิ์อ่านรายชื่อผู้ใช้จาก Cloud Firestore (403) กรุณาลองออกจากระบบแล้วเข้าสู่ระบบใหม่"
-                  : "Cloud Firestore denied user directory access (403). Please sign out and sign in again."
+                  ? `บัญชีนี้ยังไม่ได้รับสิทธิ์อ่านรายชื่อผู้ใช้จาก Cloud Firestore (403${firestoreDetail ? `: ${firestoreDetail}` : ""}) กรุณาลองกดลองใหม่หรือออกจากระบบแล้วเข้าสู่ระบบใหม่`
+                  : `Cloud Firestore denied user directory access (403${firestoreDetail ? `: ${firestoreDetail}` : ""}). Please retry or sign out and sign in again.`
                 : firestoreError && firestoreError !== "FIRESTORE_AUTH_MISSING" && firestoreError !== "FIRESTORE_READ_401"
                   ? th
-                    ? `ไม่สามารถเชื่อมต่อ Cloud Firestore ได้ชั่วคราว (${firestoreError}) กรุณากดลองใหม่`
-                    : `Unable to reach Cloud Firestore (${firestoreError}). Please try again.`
+                    ? `ไม่สามารถเชื่อมต่อ Cloud Firestore ได้ชั่วคราว (${firestoreError}${firestoreDetail ? `: ${firestoreDetail}` : ""}) กรุณากดลองใหม่`
+                    : `Unable to reach Cloud Firestore (${firestoreError}${firestoreDetail ? `: ${firestoreDetail}` : ""}). Please try again.`
                   : th
                     ? "เซสชันเดิมยังไม่ได้เชื่อมต่อกับ Cloud Firestore — กดปุ่มด้านข้างเพื่อออกจากระบบและเข้าสู่ระบบใหม่ 1 ครั้ง แล้วจะบันทึกรายชื่อผู้ใช้แบบถาวรได้ทันที"
                     : "This session is not connected to Cloud Firestore yet — click Reconnect to sign in once and load/save users permanently."}
@@ -600,7 +802,13 @@ export default function AccessManager({
             <button
               type="button"
               className="button primary"
-              onClick={() => window.location.assign("/signout-with-chatgpt?return_to=%2F")}
+              onClick={() => {
+                void firebaseSignOut(getFirebaseAuthClient())
+                  .catch(() => {})
+                  .finally(() => {
+                    window.location.assign("/signout-with-chatgpt?return_to=%2F");
+                  });
+              }}
             >
               {th ? "ออกจากระบบและเชื่อมต่อใหม่" : "Sign out & reconnect"}
             </button>{" "}
@@ -612,6 +820,19 @@ export default function AccessManager({
             >
               {th ? "ลองใหม่" : "Retry"}
             </button>
+            {firestoreError === "FIRESTORE_READ_403" && getFirebaseConsoleRulesUrl() && (
+              <>
+                {" "}
+                <a
+                  className="button"
+                  href={getFirebaseConsoleRulesUrl()}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {th ? "ตรวจสอบ Rules ใน Firebase Console" : "Open Firestore Rules"}
+                </a>
+              </>
+            )}
           </div>
         )}
         {error && (

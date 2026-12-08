@@ -67,6 +67,7 @@ async function loadMergedUsers(idToken?: string): Promise<{
   users: MergedUserRecord[];
   firestoreSynced: boolean;
   firestoreError?: string;
+  firestoreDetail?: string;
 }> {
   const [localUsers, remoteResult] = await Promise.all([
     getDb().select().from(appUsers).orderBy(asc(appUsers.email)),
@@ -131,6 +132,8 @@ async function loadMergedUsers(idToken?: string): Promise<{
     firestoreSynced: !firestoreConfigured || remoteResult.ok,
     firestoreError:
       firestoreConfigured && !remoteResult.ok ? remoteResult.error : undefined,
+    firestoreDetail:
+      firestoreConfigured && !remoteResult.ok ? remoteResult.detail : undefined,
   };
 }
 
@@ -139,7 +142,8 @@ async function handleGET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
-  const { users, firestoreSynced, firestoreError } = await loadMergedUsers(idToken);
+  const { users, firestoreSynced, firestoreError, firestoreDetail } =
+    await loadMergedUsers(idToken);
   const bootstrapAdmin = bootstrapAdminEmail();
   const bootstrapEntry = bootstrapAdmin
     ? users.find((x) => x.email === bootstrapAdmin)
@@ -184,6 +188,7 @@ async function handleGET(request: Request) {
       mailProvider: getMailProviderStatus(),
       firestoreSynced,
       ...(firestoreError ? { firestoreError } : {}),
+      ...(firestoreDetail ? { firestoreDetail } : {}),
     },
     { headers: NO_STORE },
   );
@@ -282,6 +287,7 @@ async function handlePOST(request: Request) {
   // Persist durably to Cloud Firestore FIRST when configured so we never report success
   // for an ephemeral-only write that would vanish on logout or container recycle.
   const firestoreConfigured = isFirestoreUsersConfigured();
+  const clientPersisted = input.clientPersistedToFirestore === true;
   let nextInviteSentAt = existing?.inviteSentAt ?? "";
 
   if (firestoreConfigured) {
@@ -298,16 +304,18 @@ async function handlePOST(request: Request) {
       },
       idToken,
     );
-    if (!initialWrite.ok) {
+    if (!initialWrite.ok && !clientPersisted) {
       const authMissing =
         initialWrite.error === "FIRESTORE_AUTH_MISSING" ||
         initialWrite.error === "FIRESTORE_WRITE_401";
+      const detailSuffix = initialWrite.detail ? ` — ${initialWrite.detail}` : "";
       return Response.json(
         {
           code: initialWrite.error ?? "FIRESTORE_WRITE_FAILED",
+          detail: initialWrite.detail,
           error: authMissing
             ? "เซสชันปัจจุบันยังไม่ได้เชื่อมกับฐานข้อมูล Cloud Firestore กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งก่อนเพิ่มผู้ใช้ / Session needs to reconnect to Cloud Firestore — please sign out and sign in again, then retry."
-            : `ไม่สามารถบันทึกผู้ใช้ลงฐานข้อมูล Cloud Firestore ได้ (${initialWrite.error ?? "error"}) กรุณาลองใหม่อีกครั้ง / Could not persist user to Cloud Firestore (${initialWrite.error ?? "error"}).`,
+            : `ไม่สามารถบันทึกผู้ใช้ลงฐานข้อมูล Cloud Firestore ได้ (${initialWrite.error ?? "error"}${detailSuffix}) กรุณาลองใหม่อีกครั้ง / Could not persist user to Cloud Firestore (${initialWrite.error ?? "error"}${detailSuffix}).`,
         },
         { status: authMissing ? 401 : 503, headers: NO_STORE },
       );
@@ -329,24 +337,30 @@ async function handlePOST(request: Request) {
         setupUrl?: string;
         emailPreview?: { subject: string; html: string; text: string };
         error?: string;
+        setupTokenRecord?: {
+          tokenHash: string;
+          email: string;
+          createdByEmail: string;
+          createdAt: string;
+          expiresAt: string;
+          usedAt: string;
+        };
       }
     | undefined;
 
   if (shouldSendInvite) {
     const issued = createPasswordSetupToken({ email, role: typedRole, ttlHours: 24 });
     const setupUrl = `${buildPublicOrigin(request)}/reset-password?setupToken=${encodeURIComponent(issued.token)}`;
+    const setupTokenRecord = {
+      tokenHash: issued.tokenHash,
+      email,
+      createdByEmail: user.email,
+      createdAt: issued.createdAt,
+      expiresAt: issued.expiresAt,
+      usedAt: "",
+    };
 
-    await recordFirestoreSetupToken(
-      {
-        tokenHash: issued.tokenHash,
-        email,
-        createdByEmail: user.email,
-        createdAt: issued.createdAt,
-        expiresAt: issued.expiresAt,
-        usedAt: "",
-      },
-      idToken,
-    );
+    const recordedToken = await recordFirestoreSetupToken(setupTokenRecord, idToken);
 
     const emailResult = await sendWelcomeInviteEmail({
       recipientEmail: email,
@@ -379,6 +393,7 @@ async function handlePOST(request: Request) {
       sent: emailResult.sent,
       provider: emailResult.provider,
       inviteSentAt: emailResult.sent ? now : null,
+      ...(!recordedToken ? { setupTokenRecord } : {}),
       ...(emailResult.sent
         ? {}
         : {

@@ -266,6 +266,21 @@ export async function resolveAndLinkUserIdentity(input: {
       },
       input.idToken,
     ).catch(() => {});
+  } else if (isBootstrap && (!remoteUser || remoteUser.role !== "ADMIN" || !remoteUser.active)) {
+    // Ensure bootstrap super admin is always recorded as an active ADMIN in Firestore app_users.
+    await upsertFirestoreUser(
+      {
+        email,
+        role: "ADMIN",
+        active: true,
+        authProviderUid: existing?.authProviderUid || input.authUid,
+        legacyUserId: existing?.legacyUserId || resolvedUserId || input.authUid,
+        inviteSentAt: existing?.inviteSentAt ?? "",
+        updatedAt: now,
+        updatedByEmail: email,
+      },
+      input.idToken,
+    ).catch(() => {});
   }
 
   return {

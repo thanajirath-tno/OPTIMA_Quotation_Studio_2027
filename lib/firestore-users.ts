@@ -164,35 +164,116 @@ function encodeAppUserDoc(record: FirestoreAppUser): { fields: Record<string, Fi
   };
 }
 
+function parseFirestoreErrorDetail(
+  rawText: string,
+  bearer: string,
+  cfg?: FirestoreRestConfig,
+): string {
+  let message = "";
+  try {
+    const parsed = JSON.parse(rawText) as
+      | { error?: { message?: unknown; status?: unknown } }
+      | Array<{ error?: { message?: unknown; status?: unknown } }>;
+    const errObj = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    if (typeof errObj?.message === "string") {
+      message = errObj.message.trim().slice(0, 180);
+    }
+  } catch {
+    message = rawText.trim().slice(0, 140);
+  }
+  let tokenEmail = "";
+  let tokenAud = "";
+  try {
+    const parts = bearer.split(".");
+    if (parts.length === 3) {
+      const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+        email?: unknown;
+        aud?: unknown;
+      };
+      if (typeof claims.email === "string") tokenEmail = claims.email;
+      if (typeof claims.aud === "string") tokenAud = claims.aud;
+    }
+  } catch {
+    // Non-JWT bearer token
+  }
+  const audMismatch =
+    tokenAud && cfg?.projectId && tokenAud !== cfg.projectId
+      ? `aud=${tokenAud}!=project=${cfg.projectId}`
+      : "";
+  return [
+    message,
+    tokenEmail ? `token=${tokenEmail}` : "",
+    audMismatch,
+    cfg?.databaseId ? `db=${cfg.databaseId}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export async function listFirestoreUsersWithStatus(
   idToken?: string,
-): Promise<{ ok: true; users: FirestoreAppUser[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; users: FirestoreAppUser[] } | { ok: false; error: string; detail?: string }> {
   const cfg = getFirestoreRestConfig();
   if (!cfg) return { ok: false, error: "FIRESTORE_NOT_CONFIGURED" };
   const bearer = await resolveBearerToken(idToken);
   if (!bearer) return { ok: false, error: "FIRESTORE_AUTH_MISSING" };
 
   try {
-    const url = `${documentsBaseUrl(cfg)}/app_users?pageSize=500`;
-    const res = await fetch(url, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${bearer}` },
+    const runQueryUrl = `${documentsBaseUrl(cfg)}:runQuery`;
+    const queryRes = await fetch(runQueryUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "app_users" }],
+          limit: 500,
+        },
+      }),
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     });
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      console.error("Firestore app_users list failed:", res.status, text.slice(0, 300));
-      return { ok: false, error: `FIRESTORE_READ_${res.status}` };
+
+    if (queryRes.ok) {
+      const rows = (await queryRes.json()) as Array<{ document?: FirestoreDocumentPayload }>;
+      const parsed: FirestoreAppUser[] = [];
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (!row?.document) continue;
+          const user = parseAppUserDoc(row.document);
+          if (user) parsed.push(user);
+        }
+      }
+      return { ok: true, users: parsed };
     }
-    const data = (await res.json()) as { documents?: FirestoreDocumentPayload[] };
-    const docs = Array.isArray(data.documents) ? data.documents : [];
-    const parsed: FirestoreAppUser[] = [];
-    for (const doc of docs) {
-      const user = parseAppUserDoc(doc);
-      if (user) parsed.push(user);
+
+    // Fallback to listDocuments only if runQuery failed for a non-auth/non-permission reason.
+    if (queryRes.status !== 401 && queryRes.status !== 403) {
+      const listUrl = `${documentsBaseUrl(cfg)}/app_users?pageSize=500`;
+      const listRes = await fetch(listUrl, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${bearer}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (listRes.ok) {
+        const data = (await listRes.json()) as { documents?: FirestoreDocumentPayload[] };
+        const docs = Array.isArray(data.documents) ? data.documents : [];
+        const parsed: FirestoreAppUser[] = [];
+        for (const doc of docs) {
+          const user = parseAppUserDoc(doc);
+          if (user) parsed.push(user);
+        }
+        return { ok: true, users: parsed };
+      }
     }
-    return { ok: true, users: parsed };
+
+    const text = await queryRes.text().catch(() => "");
+    const detail = parseFirestoreErrorDetail(text, bearer, cfg);
+    console.error("Firestore app_users runQuery failed:", queryRes.status, detail);
+    return { ok: false, error: `FIRESTORE_READ_${queryRes.status}`, detail };
   } catch (error) {
     console.error("Firestore app_users list error:", error);
     return { ok: false, error: "FIRESTORE_NETWORK_ERROR" };
@@ -237,7 +318,7 @@ export async function getFirestoreUser(
 export async function upsertFirestoreUser(
   record: FirestoreAppUser,
   idToken?: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; detail?: string }> {
   const cfg = getFirestoreRestConfig();
   if (!cfg) return { ok: false, error: "FIRESTORE_NOT_CONFIGURED" };
   const bearer = await resolveBearerToken(idToken);
@@ -260,8 +341,9 @@ export async function upsertFirestoreUser(
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      console.error("Firestore app_users upsert failed:", res.status, text.slice(0, 300));
-      return { ok: false, error: `FIRESTORE_WRITE_${res.status}` };
+      const detail = parseFirestoreErrorDetail(text, bearer, cfg);
+      console.error("Firestore app_users upsert failed:", res.status, detail);
+      return { ok: false, error: `FIRESTORE_WRITE_${res.status}`, detail };
     }
     return { ok: true };
   } catch (error) {

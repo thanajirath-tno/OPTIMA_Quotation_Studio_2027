@@ -15,8 +15,13 @@ service cloud.firestore {
     function isVerifiedUser() {
       return isSignedIn()
         && (
-          request.auth.token.email_verified == true
-          || request.auth.token.firebase.sign_in_provider == 'password'
+          ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
+          || (
+            'firebase' in request.auth.token
+            && request.auth.token.firebase is map
+            && 'sign_in_provider' in request.auth.token.firebase
+            && request.auth.token.firebase.sign_in_provider == 'password'
+          )
         );
     }
 
@@ -47,7 +52,8 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser()
+      return isSignedIn()
+        && 'email' in request.auth.token
         && request.auth.token.email is string
         && request.auth.token.email.lower() == 'thanajirath@optima-training.com';
     }
@@ -56,6 +62,7 @@ service cloud.firestore {
       return isBootstrapAdmin()
         || (
           isVerifiedUser()
+          && 'email' in request.auth.token
           && request.auth.token.email is string
           && isValidEmailDocId(request.auth.token.email.lower())
           && exists(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower()))
