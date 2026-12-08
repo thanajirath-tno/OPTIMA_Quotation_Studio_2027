@@ -5,6 +5,7 @@ import {
   normalizeEmailAddress,
   refreshFirebaseIdToken,
 } from "./auth-provider";
+import { isFirestoreUsersConfigured } from "./firestore-users";
 
 export const SESSION_COOKIE_NAME = "optima_session";
 export const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
@@ -167,11 +168,15 @@ export async function getSessionFirebaseIdToken(
     return session.firebaseIdToken;
   }
   if (!session.firebaseRefreshToken) {
-    return session.firebaseIdToken;
+    return !session.firebaseIdTokenExpiresAt || session.firebaseIdTokenExpiresAt > now
+      ? session.firebaseIdToken
+      : undefined;
   }
   const refreshed = await refreshFirebaseIdToken(session.firebaseRefreshToken);
   if (!refreshed.ok) {
-    return session.firebaseIdToken;
+    return !session.firebaseIdTokenExpiresAt || session.firebaseIdTokenExpiresAt > now
+      ? session.firebaseIdToken
+      : undefined;
   }
   const updated: ServerSession = {
     ...session,
@@ -212,6 +217,16 @@ export async function readServerSessionFromCookie(
       return { status: "none" };
     }
     if (session.revokedAt !== undefined || session.expiresAt <= now) {
+      return { status: "none" };
+    }
+    if (
+      isFirestoreUsersConfigured() &&
+      !getAuthProviderConfig().serviceAccountJson &&
+      !session.firebaseIdToken &&
+      !session.firebaseRefreshToken
+    ) {
+      // Legacy session created before Firestore token persistence cannot read/write Cloud Firestore.
+      // Expire it automatically so the user signs in cleanly once and gets a full Firestore session.
       return { status: "none" };
     }
     const revObj = await env.BUCKET.get(emailRevocationKey(session.email));
@@ -281,7 +296,6 @@ export function sessionCookieOptions(request: Request, maxAge: number) {
     httpOnly: true,
     sameSite: isHttps ? ("none" as const) : ("lax" as const),
     secure: isHttps,
-    ...(isHttps ? { partitioned: true } : {}),
     path: "/",
     maxAge,
   };

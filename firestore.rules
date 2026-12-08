@@ -49,7 +49,7 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email == 'thanajirath@optima-training.com';
+        && request.auth.token.email.lower() == 'thanajirath@optima-training.com';
     }
 
     function isDirectoryAdmin() {
@@ -57,10 +57,10 @@ service cloud.firestore {
         || (
           isVerifiedUser()
           && request.auth.token.email is string
-          && isValidEmailDocId(request.auth.token.email)
-          && exists(/databases/$(database)/documents/app_users/$(request.auth.token.email))
-          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email)).data.active == true
-          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email)).data.role == 'ADMIN'
+          && isValidEmailDocId(request.auth.token.email.lower())
+          && exists(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower())).data.active == true
+          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower())).data.role == 'ADMIN'
         );
     }
 
@@ -296,8 +296,9 @@ service cloud.firestore {
           isDirectoryAdmin()
           || (
             isVerifiedUser()
-            && request.auth.token.email == emailId
-            && (resource == null || resource.data.email == request.auth.token.email)
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() == emailId
+            && (resource == null || resource.data.email == request.auth.token.email.lower())
           )
         );
 

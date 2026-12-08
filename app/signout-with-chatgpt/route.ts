@@ -34,5 +34,11 @@ export async function GET(request: Request) {
   response.cookies.set(SESSION_COOKIE_NAME, "", clearOpts);
   response.cookies.set(LOCAL_SIGNED_OUT_COOKIE, "", clearOpts);
   response.cookies.set(LOCAL_EMAIL_COOKIE, "", clearOpts);
+  if (clearOpts.secure) {
+    response.headers.append(
+      "Set-Cookie",
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+    );
+  }
   return response;
 }

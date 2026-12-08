@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { onAuthStateChanged } from "firebase/auth";
 import { readApiJson } from "../lib/api-read";
 import { getFirebaseAuthClient } from "../lib/firebase-client";
 
@@ -57,7 +58,7 @@ async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
     if (!auth.currentUser && typeof auth.authStateReady === "function") {
       await Promise.race([
         auth.authStateReady(),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 450)),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
       ]);
     }
     const token = await auth.currentUser?.getIdToken();
@@ -83,6 +84,7 @@ export default function AccessManager({
   const [providerConfigured, setProviderConfigured] = useState<boolean>(true);
   const [mailProvider, setMailProvider] = useState<MailProviderInfo | null>(null);
   const [firestoreSynced, setFirestoreSynced] = useState<boolean>(true);
+  const [firestoreError, setFirestoreError] = useState<string>("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserEntry["role"]>("USER");
   const [sendWelcomeOnAdd, setSendWelcomeOnAdd] = useState(true);
@@ -133,6 +135,7 @@ export default function AccessManager({
         providerConfigured?: boolean;
         mailProvider?: MailProviderInfo;
         firestoreSynced?: boolean;
+        firestoreError?: string;
         error?: string;
       }>("/api/users", undefined, Object.keys(fbHeaders).length ? fbHeaders : undefined);
       if (
@@ -159,6 +162,7 @@ export default function AccessManager({
         }
         if (typeof data.firestoreSynced === "boolean") {
           setFirestoreSynced(data.firestoreSynced);
+          setFirestoreError(data.firestoreSynced ? "" : (data.firestoreError ?? ""));
         }
       }
     } catch (e) {
@@ -185,6 +189,24 @@ export default function AccessManager({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (firestoreSynced || typeof window === "undefined" || window.location.hostname === "qa.invalid") {
+      return;
+    }
+    try {
+      const auth = getFirebaseAuthClient();
+      const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser && mounted.current) {
+          void load(false);
+        }
+      });
+      return () => unsubscribe();
+    } catch {
+      return;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firestoreSynced]);
 
   const protectedUser = (u: UserEntry) =>
     !!u.protected || u.email.toLowerCase() === currentEmail.toLowerCase();
@@ -250,6 +272,7 @@ export default function AccessManager({
         body: JSON.stringify(payload),
       });
       const data = (await r.json()) as {
+        code?: string;
         error?: string;
         inviteSentAt?: string | null;
         invite?: {
@@ -261,7 +284,16 @@ export default function AccessManager({
           error?: string;
         };
       };
-      if (!r.ok) throw Error(data.error || "Unable to save access");
+      if (!r.ok) {
+        if (
+          r.status === 401 &&
+          (data.code === "FIRESTORE_AUTH_MISSING" || data.code === "FIRESTORE_WRITE_401")
+        ) {
+          setFirestoreSynced(false);
+          setFirestoreError(data.code);
+        }
+        throw Error(data.error || "Unable to save access");
+      }
       // The successful write is authoritative. A separate list refresh must not report it as a failed save.
       if (!mounted.current) return;
       setUsers((previous) => {
@@ -551,11 +583,36 @@ export default function AccessManager({
           </p>
         )}
         {!loading && !loadError && !firestoreSynced && (
-          <p className="access-error" role="alert">
-            {th
-              ? "เซสชันเดิมยังไม่ได้เชื่อมต่อกับ Cloud Firestore — กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งเพื่อโหลดและบันทึกรายชื่อผู้ใช้แบบถาวร"
-              : "This session is not connected to Cloud Firestore yet — please sign out and sign in once to load and save users permanently."}
-          </p>
+          <div className="access-error" role="alert">
+            <span>
+              {firestoreError === "FIRESTORE_READ_403"
+                ? th
+                  ? "บัญชีนี้ยังไม่ได้รับสิทธิ์อ่านรายชื่อผู้ใช้จาก Cloud Firestore (403) กรุณาลองออกจากระบบแล้วเข้าสู่ระบบใหม่"
+                  : "Cloud Firestore denied user directory access (403). Please sign out and sign in again."
+                : firestoreError && firestoreError !== "FIRESTORE_AUTH_MISSING" && firestoreError !== "FIRESTORE_READ_401"
+                  ? th
+                    ? `ไม่สามารถเชื่อมต่อ Cloud Firestore ได้ชั่วคราว (${firestoreError}) กรุณากดลองใหม่`
+                    : `Unable to reach Cloud Firestore (${firestoreError}). Please try again.`
+                  : th
+                    ? "เซสชันเดิมยังไม่ได้เชื่อมต่อกับ Cloud Firestore — กดปุ่มด้านข้างเพื่อออกจากระบบและเข้าสู่ระบบใหม่ 1 ครั้ง แล้วจะบันทึกรายชื่อผู้ใช้แบบถาวรได้ทันที"
+                    : "This session is not connected to Cloud Firestore yet — click Reconnect to sign in once and load/save users permanently."}
+            </span>{" "}
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => window.location.assign("/signout-with-chatgpt?return_to=%2F")}
+            >
+              {th ? "ออกจากระบบและเชื่อมต่อใหม่" : "Sign out & reconnect"}
+            </button>{" "}
+            <button
+              type="button"
+              className="button"
+              disabled={busy || loading || !!editing}
+              onClick={() => void load()}
+            >
+              {th ? "ลองใหม่" : "Retry"}
+            </button>
+          </div>
         )}
         {error && (
           <p className="access-error" role="alert">
