@@ -10,6 +10,7 @@ import {
   Pencil,
   Search,
   ShieldCheck,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -429,15 +430,24 @@ export default function AccessManager({
         </div>
         <div className="access-roles">
           <p>
-            <strong>USER</strong> ·{" "}
-            {th ? "จัดการเอกสารและการตั้งค่าส่วนตัว" : "Documents and personal settings"}
+            <span className="access-role user">
+              <User size={13} aria-hidden="true" />
+              <span>USER</span>
+            </span>
+            <span>
+              {th ? "จัดการเอกสารและการตั้งค่าส่วนตัว" : "Documents and personal settings"}
+            </span>
           </p>
           <p>
-            <ShieldCheck />
-            <strong>ADMIN</strong> ·{" "}
-            {th
-              ? "รวมถึงจัดการผู้ใช้ บริษัท ประวัติ และสำรองข้อมูล"
-              : "Also manages users, company settings, activity and backups"}
+            <span className="access-role admin">
+              <ShieldCheck size={13} aria-hidden="true" />
+              <span>ADMIN</span>
+            </span>
+            <span>
+              {th
+                ? "รวมถึงจัดการผู้ใช้ บริษัท ประวัติ และสำรองข้อมูล"
+                : "Also manages users, company settings, activity and backups"}
+            </span>
           </p>
         </div>
         <form
@@ -662,8 +672,24 @@ export default function AccessManager({
                 </form>
               ) : (
                 <>
-                  <span className={`access-role ${u.role.toLowerCase()}`}>
-                    {u.role}
+                  <span
+                    className={`access-role ${u.role.toLowerCase()}`}
+                    title={
+                      u.role === "ADMIN"
+                        ? th
+                          ? "ผู้ดูแลระบบ (ADMIN)"
+                          : "Administrator (ADMIN)"
+                        : th
+                          ? "ผู้ใช้งานทั่วไป (USER)"
+                          : "Standard user (USER)"
+                    }
+                  >
+                    {u.role === "ADMIN" ? (
+                      <ShieldCheck size={13} aria-hidden="true" />
+                    ) : (
+                      <User size={13} aria-hidden="true" />
+                    )}
+                    <span>{u.role}</span>
                   </span>
                   <span
                     className={`access-state ${u.active ? "enabled" : "disabled"}`}
