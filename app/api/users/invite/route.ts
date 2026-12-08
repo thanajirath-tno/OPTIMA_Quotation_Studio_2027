@@ -68,7 +68,7 @@ async function handlePOST(request: Request) {
     );
   }
 
-  const idToken = extractFirebaseIdTokenFromRequest(request);
+  const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
   const db = getDb();
   const bootstrapAdmin = bootstrapAdminEmail();
   const isBootstrap = Boolean(bootstrapAdmin && email === bootstrapAdmin);

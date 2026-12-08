@@ -136,7 +136,7 @@ async function handlePOST(request: Request) {
     const missingSequences=sequences.filter(row=>!currentSequences.some(entry=>entry.key===row.key));
     const accessWarnings=manifest.format===LEGACY_BACKUP_FORMAT?["Legacy v2 backup does not include application user access or document sequences. Current access is preserved."]:[];
     if(missingDocs.some(row=>row.documentType==="INVOICE"||row.documentType==="RECEIPT")) {
-      const financial=await dbForRead.select({id:documents.id,documentNo:documents.documentNo,documentType:documents.documentType,clientCompany:documents.clientCompany,currency:documents.currency,totalMinor:documents.totalMinor,status:documents.status,payload:computed(row => { const value=JSON.parse(row.payload); return JSON.stringify({vatRate:value.vatRate,relatedQuotationId:value.relatedQuotationId,relatedInvoiceNo:value.relatedInvoiceNo}); })}).from(documents).limit(50001);
+      const financial=await dbForRead.select({id:documents.id,documentNo:documents.documentNo,documentType:documents.documentType,clientCompany:documents.clientCompany,currency:documents.currency,totalMinor:documents.totalMinor,status:documents.status,payload:computed(row => { const value=JSON.parse(String(row.payload)); return JSON.stringify({vatRate:value.vatRate,relatedQuotationId:value.relatedQuotationId,relatedInvoiceNo:value.relatedInvoiceNo}); })}).from(documents).limit(50001);
       if(financial.length>50000)throw new Error("Target exceeds the supported staged recovery limit");
       validateRestorePayments([...financial,...missingDocs] as Array<typeof documents.$inferSelect>,missingDocs.map(row=>String(row.id)));
     }
@@ -144,7 +144,7 @@ async function handlePOST(request: Request) {
     for (const [name,data] of assetEntries) { const match = name.match(/^signatures\/([0-9a-f-]{36})\.(png|jpeg|webp)$/)!; if(!await env.BUCKET.get(`signatures/${match[1]}`)) await env.BUCKET.put(`signatures/${match[1]}`,data,{httpMetadata:{contentType:`image/${match[2]}`},customMetadata:{restoredBy:user.userId}}); }
     const db = getDb();
     const writes = [];
-    for(const row of missingWithholding)writes.push(db.insert(withholdingRecords).values(row as any));
+    for(const row of missingWithholding)writes.push(db.insert(withholdingRecords).values(row as unknown as typeof withholdingRecords.$inferInsert));
     for (let i=0;i<missingDocs.length;i+=5) writes.push(db.insert(documents).values(missingDocs.slice(i,i+5) as unknown as Array<typeof documents.$inferInsert>));
     for (let i=0;i<missingRevisions.length;i+=8) writes.push(db.insert(documentRevisions).values(missingRevisions.slice(i,i+8) as unknown as Array<typeof documentRevisions.$inferInsert>));
     for (let i=0;i<missingLogs.length;i+=8) writes.push(db.insert(auditLogs).values(missingLogs.slice(i,i+8) as unknown as Array<typeof auditLogs.$inferInsert>));

@@ -1,6 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { env } from "../port/runtime";
-import { getAuthProviderConfig, normalizeEmailAddress } from "./auth-provider";
+import {
+  getAuthProviderConfig,
+  normalizeEmailAddress,
+  refreshFirebaseIdToken,
+} from "./auth-provider";
 
 export const SESSION_COOKIE_NAME = "optima_session";
 export const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
@@ -15,6 +19,9 @@ export type ServerSession = {
   createdAt: number;
   expiresAt: number;
   revokedAt?: number;
+  firebaseIdToken?: string;
+  firebaseRefreshToken?: string;
+  firebaseIdTokenExpiresAt?: number;
 };
 
 type EmailRevocationMarker = {
@@ -112,6 +119,9 @@ export async function createServerSession(input: {
   authUid: string;
   email: string;
   displayName: string;
+  firebaseIdToken?: string;
+  firebaseRefreshToken?: string;
+  firebaseIdTokenExpiresAt?: number;
 }): Promise<{ session: ServerSession; cookieValue: string }> {
   const secret = await resolveSessionSecret();
   if (!secret || secret.length < 32) {
@@ -127,6 +137,13 @@ export async function createServerSession(input: {
     displayName: input.displayName,
     createdAt: now,
     expiresAt: now + SESSION_TTL_SECONDS * 1000,
+    ...(input.firebaseIdToken ? { firebaseIdToken: input.firebaseIdToken } : {}),
+    ...(input.firebaseRefreshToken
+      ? { firebaseRefreshToken: input.firebaseRefreshToken }
+      : {}),
+    ...(input.firebaseIdTokenExpiresAt
+      ? { firebaseIdTokenExpiresAt: input.firebaseIdTokenExpiresAt }
+      : {}),
   };
   await env.BUCKET.put(sessionKey(id), JSON.stringify(session), {
     httpMetadata: { contentType: "application/json" },
@@ -135,6 +152,41 @@ export async function createServerSession(input: {
     session,
     cookieValue: `${id}.${signSessionId(id, secret)}`,
   };
+}
+
+export async function getSessionFirebaseIdToken(
+  session: ServerSession | undefined,
+): Promise<string | undefined> {
+  if (!session) return undefined;
+  const now = Date.now();
+  if (
+    session.firebaseIdToken &&
+    (!session.firebaseIdTokenExpiresAt ||
+      session.firebaseIdTokenExpiresAt > now + 120_000)
+  ) {
+    return session.firebaseIdToken;
+  }
+  if (!session.firebaseRefreshToken) {
+    return session.firebaseIdToken;
+  }
+  const refreshed = await refreshFirebaseIdToken(session.firebaseRefreshToken);
+  if (!refreshed.ok) {
+    return session.firebaseIdToken;
+  }
+  const updated: ServerSession = {
+    ...session,
+    firebaseIdToken: refreshed.idToken,
+    firebaseRefreshToken: refreshed.refreshToken,
+    firebaseIdTokenExpiresAt: Date.now() + refreshed.expiresInSec * 1000,
+  };
+  try {
+    await env.BUCKET.put(sessionKey(session.id), JSON.stringify(updated), {
+      httpMetadata: { contentType: "application/json" },
+    });
+  } catch {
+    // Non-fatal: still return the freshly refreshed token for this request.
+  }
+  return refreshed.idToken;
 }
 
 export async function readServerSessionFromCookie(
@@ -229,6 +281,7 @@ export function sessionCookieOptions(request: Request, maxAge: number) {
     httpOnly: true,
     sameSite: isHttps ? ("none" as const) : ("lax" as const),
     secure: isHttps,
+    ...(isHttps ? { partitioned: true } : {}),
     path: "/",
     maxAge,
   };

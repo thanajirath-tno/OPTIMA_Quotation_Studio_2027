@@ -37,6 +37,8 @@ import RichTextEditor, {RichEditingDisabled} from "./rich-text-editor";
 import {RichTextView} from "./rich-text-view";
 import {type RichFields} from "../lib/rich-text";
 
+function currentEpochMs(): number { return Date.now(); }
+
 type Item = { amountDisplay?:"OFFERED"|"INCLUDED"; richText?:RichFields; id: string; category: string; description: string; details: string; qty: number; unit: string; unitPrice: number; discount: number; mode?: "QUANTITY" | "AMOUNT" | "TEXT"; amount?: number; quantityText?: string; discountPrecision?: 6; netUnitPrice?: number };
 type DocumentType = "QUOTATION" | "INVOICE" | "RECEIPT";
 type DocumentStatus = "DRAFT" | "ISSUED" | "PAID";
@@ -203,8 +205,15 @@ function restoreDraft(serialized: string): State {
   const base = fresh();
   if (!serialized) return base;
   try {
-    const parsed = JSON.parse(serialized) as Partial<State> & { manualDocumentNumbering?: boolean; typeDrafts?: unknown };
-    const { manualDocumentNumbering, typeDrafts: _typeDrafts, draftRegistry: _registry, savedSnapshots: _saved, ownerEmail: _owner, backupAt: _time, ...draft } = parsed as typeof parsed & Record<string, unknown>;
+    const parsed = JSON.parse(serialized) as Partial<State> & Record<string, unknown>;
+    const manualDocumentNumbering = Boolean(parsed.manualDocumentNumbering);
+    const draft = { ...parsed };
+    delete draft.manualDocumentNumbering;
+    delete draft.typeDrafts;
+    delete draft.draftRegistry;
+    delete draft.savedSnapshots;
+    delete draft.ownerEmail;
+    delete draft.backupAt;
     return normalizeState({ ...draft, documentNo: manualDocumentNumbering ? String(parsed.documentNo ?? "") : "", signatureDataUrl: draftSignature(parsed.signatureDataUrl) });
   } catch { return base; }
 }
@@ -285,31 +294,41 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   const [companySettings,setCompanySettings]=useState<CompanySettings>(defaultCompanySettings);
   const [settingsReady,setSettingsReady]=useState(false),[settingsError,setSettingsError]=useState(''),[profileError,setProfileError]=useState(''),[settingsRetry,setSettingsRetry]=useState(0);
   const profileRequest=useRef(0),settingsRequest=useRef(0);
-  const newDocument=(lang:'th'|'en')=>({...fresh(hasDocumentDefaults?documentDefaults.lang:lang),...documentDefaults,lang:hasDocumentDefaults?documentDefaults.lang:lang,companySnapshot:{...companySettings},...defaultIssuerFields(issuerProfile,user.email),optimaSignatoryName:companySettings.signatoryName,optimaSignatoryPosition:companySettings.signatoryPosition,signatureKey:companySettings.signatureKey??""});
+  const newDocument=useCallback((lang:'th'|'en')=>({...fresh(hasDocumentDefaults?documentDefaults.lang:lang),...documentDefaults,lang:hasDocumentDefaults?documentDefaults.lang:lang,companySnapshot:{...companySettings},...defaultIssuerFields(issuerProfile,user.email),optimaSignatoryName:companySettings.signatoryName,optimaSignatoryPosition:companySettings.signatoryPosition,signatureKey:companySettings.signatureKey??""}),[hasDocumentDefaults,documentDefaults,companySettings,issuerProfile,user.email]);
   const [state, setState] = useState<State>(()=>serializedDraft?initialState:{...initialState,...defaultIssuerFields(null,user.email)});
   function useProfile(profile:IssuerProfile){++profileRequest.current;setIssuerProfile(profile);setProfileReady(true);setProfileError('');}
   function useDefaults(value:DocumentDefaults){++settingsRequest.current;setDocumentDefaults(value);setHasDocumentDefaults(true);}
   function useCompany(value:CompanySettings){++settingsRequest.current;setCompanySettings(value);}
-  useEffect(()=>{let active=true;const request=++profileRequest.current;setProfileError('');(async()=>{const {response,data}=await readApiJson<{profile?:unknown} >('/api/profile',15000);if(!response.ok)throw Error('Unable to load issuer profile');if(data.profile!==null&&!validIssuerProfile(data.profile))throw Error('Invalid issuer profile response');if(active&&request===profileRequest.current){setIssuerProfile(data.profile as IssuerProfile|null);setProfileReady(true);}})().catch(()=>{if(active&&request===profileRequest.current)setProfileError('Unable to load issuer profile. Please retry.');});return()=>{active=false;};},[user.email,settingsRetry]);
-  useEffect(()=>{let active=true;const request=++settingsRequest.current;setSettingsError('');setSettingsReady(false);(async()=>{const {response,data}=await readApiJson<{defaults:unknown;company:unknown;hasDefaults?:boolean;error?:string} >('/api/settings',15000);if(!response.ok||!validDocumentDefaults(data.defaults)||!validCompanySettings(data.company))throw Error(data.error||'Unable to load settings');if(active&&request===settingsRequest.current){setDocumentDefaults(data.defaults);setHasDocumentDefaults(!!data.hasDefaults);setCompanySettings(data.company);setSettingsReady(true);}})().catch(e=>{if(active&&request===settingsRequest.current)setSettingsError(e instanceof Error?e.message:'Unable to load settings');});return()=>{active=false;};},[user.email,settingsRetry]);
+  useEffect(()=>{let active=true;const request=++profileRequest.current;(async()=>{const {response,data}=await readApiJson<{profile?:unknown} >('/api/profile',15000);if(!response.ok)throw Error('Unable to load issuer profile');if(data.profile!==null&&!validIssuerProfile(data.profile))throw Error('Invalid issuer profile response');if(active&&request===profileRequest.current){setProfileError('');setIssuerProfile(data.profile as IssuerProfile|null);setProfileReady(true);}})().catch(()=>{if(active&&request===profileRequest.current)setProfileError('Unable to load issuer profile. Please retry.');});return()=>{active=false;};},[user.email,settingsRetry]);
+  useEffect(()=>{let active=true;const request=++settingsRequest.current;(async()=>{const {response,data}=await readApiJson<{defaults:unknown;company:unknown;hasDefaults?:boolean;error?:string} >('/api/settings',15000);if(!response.ok||!validDocumentDefaults(data.defaults)||!validCompanySettings(data.company))throw Error(data.error||'Unable to load settings');if(active&&request===settingsRequest.current){setSettingsError('');setDocumentDefaults(data.defaults);setHasDocumentDefaults(!!data.hasDefaults);setCompanySettings(data.company);setSettingsReady(true);}})().catch(e=>{if(active&&request===settingsRequest.current)setSettingsError(e instanceof Error?e.message:'Unable to load settings');});return()=>{active=false;};},[user.email,settingsRetry]);
   const initialFingerprint=useRef(stableFingerprint(state)),initialDefaultsApplied=useRef(!!serializedDraft);
-  useEffect(()=>{if(!initialDefaultsApplied.current&&settingsReady&&profileReady){initialDefaultsApplied.current=true;setState(current=>stableFingerprint(current)===initialFingerprint.current?newDocument(current.lang):current);}},[settingsReady,profileReady]);
-  const savedSnapshots = useRef<Record<string, string>>(restoreSavedSnapshots(serializedDraft));
+  useEffect(()=>{if(!initialDefaultsApplied.current&&settingsReady&&profileReady){initialDefaultsApplied.current=true;setState(current=>stableFingerprint(current)===initialFingerprint.current?newDocument(current.lang):current);}},[settingsReady,profileReady,newDocument]);
+  const [savedSnapshotsState, setSavedSnapshotsState] = useState<Record<string, string>>(() => restoreSavedSnapshots(serializedDraft));
+  const savedSnapshots = useRef<Record<string, string>>(savedSnapshotsState);
+  const recordSavedSnapshot = useCallback((id: string, fp: string) => {
+    savedSnapshots.current = { ...savedSnapshots.current, [id]: fp };
+    setSavedSnapshotsState((prev) => ({ ...prev, [id]: fp }));
+  }, []);
   const registry = useRef(restoreRegistry(serializedDraft, initialState, initialDrafts));
-  const recoveryKey = useRef<string | null>(null);
-  if (recoveryKey.current === null) recoveryKey.current = tabRecoveryKey(user.email.trim().toLowerCase());
+  const [recoveryKey] = useState(() => tabRecoveryKey(user.email.trim().toLowerCase()));
   const searchRequest = useRef(0),logRequest=useRef(0);
   const saveAttempts = useRef(new Map<string,{requestId:string; original:State; submitted?:State}>());
   const saveInFlight = useRef(false);
   const typeDrafts = useRef<TypeDrafts>({ ...initialDrafts, [initialState.documentType]: initialState });
   const documentRequest = useRef(0);
+  const [documentGen, setDocumentGen] = useState(0);
+  const nextDocumentGeneration = useCallback(() => {
+    const next = ++documentRequest.current;
+    setDocumentGen(next);
+    return next;
+  }, []);
   const signatureRequest=useRef(0);
   const [signatureRead,setSignatureRead]=useState({generation:0,busy:false});
-  const readingSignature=signatureRead.busy&&signatureRead.generation===documentRequest.current;
+  const readingSignature=signatureRead.busy&&signatureRead.generation===documentGen;
   const printPreparing = useRef(false);
   const revisionRequest = useRef(0);
   const activeDocument = useRef(state);
-  activeDocument.current = state;
+  useEffect(() => { activeDocument.current = state; }, [state]);
   const storageWarning = useRef(false);
   const leaving = useRef(false);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -370,26 +389,49 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   const changePreviewMode=(mode:"edit"|"split"|"preview")=>{workspacePositions.current[previewMode]=window.scrollY;setPreviewMode(mode);requestAnimationFrame(()=>window.scrollTo({top:workspacePositions.current[mode]??0,behavior:"instant"}));};
   const [view, setView] = useState<"pricing" | "builder" | "documents" | "logs" | "settings" | "withholding">("pricing");
   const activeView = useRef(view);
-  activeView.current = view;
+  useEffect(() => { activeView.current = view; }, [view]);
   const duplicateInFlight = useRef(false);
   const [duplicating, setDuplicating] = useState(false);
   const restoredQuotation = initialState.documentType === "QUOTATION" ? initialState : initialDrafts.QUOTATION;
-  const restoredPricing = useRef(restorePricingDraft(storageKey)).current;
-  const [pricingValues, setPricingValues] = useState(() => restoredPricing.values);
-  const pricingBaseline = useRef(restoredPricing.baseline);
+  const [initialPricing] = useState(() => restorePricingDraft(storageKey));
+  const [pricingValues, setPricingValues] = useState(() => initialPricing.values);
+  const [pricingBaselineState, setPricingBaselineState] = useState(() => initialPricing.baseline);
+  const pricingBaseline = useRef(initialPricing.baseline);
+  const updatePricingBaseline = useCallback((fp: string) => {
+    pricingBaseline.current = fp;
+    setPricingBaselineState(fp);
+  }, []);
   const [unmappedPricingItems, setUnmappedPricingItems] = useState(()=>{
-    if(restoredPricing.unmappedItems!==undefined)return restoredPricing.unmappedItems;
+    if(initialPricing.unmappedItems!==undefined)return initialPricing.unmappedItems;
     // Compatibility with existing calculator sessions: infer a partial import
     // only when its recorded baseline matches this quotation, never a new login.
     const imported=restoredQuotation?.id?pricingValuesFromQuotation(restoredQuotation):null;
-    return imported&&restoredPricing.baseline===stableFingerprint(imported.values)?imported.unmappedItems:0;
+    return imported&&initialPricing.baseline===stableFingerprint(imported.values)?imported.unmappedItems:0;
   });
-  const [loadedQuotationId, setLoadedQuotationId] = useState(restoredPricing.sourceQuotationId ?? restoredQuotation?.id ?? "");
-  const [status, setStatus] = useState("");
-  const [receiptSource,setReceiptSource]=useState<{id:string;no:string;source:State;balance:PaymentSummary}|null>(null);
-  const [receiptSourceError,setReceiptSourceError]=useState("");
-  const [receiptSourceLoading,setReceiptSourceLoading]=useState(false);
+  const [loadedQuotationId, setLoadedQuotationId] = useState(() => initialPricing.sourceQuotationId ?? restoredQuotation?.id ?? "");
+  const [status, setStatus] = useState(() => {
+    try {
+      if (typeof window !== "undefined" && window.localStorage.getItem("optima-quote-draft-v2")) {
+        return initialState.lang === "th"
+          ? "พบฉบับร่างรุ่นเก่าที่ไม่ระบุบัญชีเจ้าของ ระบบเก็บต้นฉบับไว้และยังไม่นำเข้า เพื่อป้องกันข้อมูลข้ามบัญชี"
+          : "An older draft has no verified account owner. Its original copy is preserved and has not been imported to prevent cross-account exposure.";
+      }
+    } catch { /* Storage access is optional. */ }
+    return "";
+  });
+  const [receiptSourceState, setReceiptSourceState] = useState<{
+    key: string;
+    data: { id: string; no: string; source: State; balance: PaymentSummary } | null;
+    error: string;
+    loading: boolean;
+  }>({ key: "", data: null, error: "", loading: false });
   const [receiptSourceRetry,setReceiptSourceRetry]=useState(0);
+  const receiptSourceKey = state.documentType === "RECEIPT" && state.relatedInvoiceNo
+    ? `${state.relatedInvoiceNo}\0${state.id ?? ""}\0${state.revision ?? ""}\0${receiptSourceRetry}`
+    : "";
+  const receiptSource = receiptSourceKey && receiptSourceState.key === receiptSourceKey ? receiptSourceState.data : null;
+  const receiptSourceError = receiptSourceKey && receiptSourceState.key === receiptSourceKey ? receiptSourceState.error : "";
+  const receiptSourceLoading = Boolean(receiptSourceKey) && (receiptSourceState.key !== receiptSourceKey || receiptSourceState.loading);
   const [rows, setRows] = useState<SavedRow[]>([]);
 
   const [logs, setLogs] = useState<LogRow[]>([]);
@@ -421,7 +463,8 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   const [logOffset, setLogOffset] = useState(0);
   const [printOptionsOpen, setPrintOptionsOpen] = useState(false);
   const [payment, setPayment] = useState<{documentId:string; summary:PaymentSummary} | null>(null);
-  const [paymentError, setPaymentError] = useState("");
+  const [paymentErrorState, setPaymentErrorState] = useState<{documentId:string; message:string} | null>(null);
+  const paymentError = state.id && paymentErrorState?.documentId === state.id ? paymentErrorState.message : "";
   const [paymentRefresh, setPaymentRefresh] = useState(0);
   const t = copy[state.lang];
   const duplicateLabel = state.lang === "th" ? "ทำสำเนาเป็นร่างใหม่" : "Duplicate as draft";
@@ -429,9 +472,9 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   const duplicateDisabled = saving || loading || duplicating || readingSignature || !settingsReady || !profileReady;
   const summary = useMemo(() => calculatePricing(state), [state]);
   const legacyNumber = Boolean(state.id && state.documentNo && !validDocumentNumber(state.documentNo, state.documentType, state.issueDate));
-  const isDirty = (draft: State) => {
+  const checkDraftDirty = useCallback((draft: State, snapshots: Record<string, string>) => {
     if (draft.historyVersion) return false;
-    if (draft.id) return stateFingerprint(draft) !== savedSnapshots.current[draft.id];
+    if (draft.id) return stateFingerprint(draft) !== snapshots[draft.id];
     const base = newDocument(draft.lang);
     const defaults: State = draft.documentType === "QUOTATION" ? base : { ...base, documentType: draft.documentType, documentStatus: "DRAFT",workflowVersion:1, withholdingTaxRate: draft.documentType === "RECEIPT" ? 0 : 3, ...paymentDocumentDates(draft.documentType,base.issueDate), items: [paymentItem(draft.documentType, draft.lang)], showDiscount: false, paymentTerms: "" };
     const fingerprint = (value: State) => {
@@ -440,17 +483,23 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       return stableFingerprint({ ...normalized, cancelled: Boolean(normalized.cancelled), historyVersion: Boolean(normalized.historyVersion), items: normalized.items.map(item => ({ ...item, id: "" })) });
     };
     return fingerprint(draft) !== fingerprint(defaults);
-  };
-  const dirty = isDirty(state);
-  const pricingDirty = stableFingerprint(pricingValues) !== pricingBaseline.current;
-  const pendingDrafts = withholdingDirty || settingsDirty || pricingDirty || Object.entries(registry.current.entries).some(([key, entry]) => key !== registry.current.activeKey && isDirty(entry.state)) || (state.historyVersion ? isDirty(registry.current.entries[registry.current.activeKey]?.state ?? state) : dirty);
+  }, [newDocument]);
+  const isDirty = useCallback((draft: State) => checkDraftDirty(draft, savedSnapshots.current), [checkDraftDirty]);
+  const dirty = useMemo(() => checkDraftDirty(state, savedSnapshotsState), [state, savedSnapshotsState, checkDraftDirty]);
+  const pricingDirty = useMemo(() => stableFingerprint(pricingValues) !== pricingBaselineState, [pricingValues, pricingBaselineState]);
+  const hasPendingDrafts = useCallback(() => {
+    if (withholdingDirty || settingsDirty || pricingDirty) return true;
+    if (Object.entries(registry.current.entries).some(([key, entry]) => key !== registry.current.activeKey && checkDraftDirty(entry.state, savedSnapshots.current))) return true;
+    const active = state.historyVersion ? registry.current.entries[registry.current.activeKey]?.state ?? state : state;
+    return checkDraftDirty(active, savedSnapshots.current);
+  }, [withholdingDirty, settingsDirty, pricingDirty, state, checkDraftDirty]);
   const confirmDiscard = (draft: State = state) => !isDirty(draft) || window.confirm(state.lang === "th" ? "มีการแก้ไขที่ยังไม่บันทึก ต้องการทำต่อและแทนฉบับร่างนี้หรือไม่?" : "You have unsaved changes. Continue and replace this draft?");
   const patch = (values: Partial<State>) => setState((current) => ({ ...current, ...values }));
   useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (pendingDrafts && !leaving.current) { event.preventDefault(); event.returnValue = ""; } };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (!leaving.current && hasPendingDrafts()) { event.preventDefault(); event.returnValue = ""; } };
     window.addEventListener("beforeunload", beforeUnload);
     return () => window.removeEventListener("beforeunload", beforeUnload);
-  }, [pendingDrafts]);
+  }, [hasPendingDrafts]);
   useEffect(() => {
     const id = pendingItemFocus.current;
     if (!id) return;
@@ -502,7 +551,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     catch {if(request===logRequest.current)setStatus(copy[state.lang].loadError);}
     finally {if(request===logRequest.current)setLoading(false);}
   }, [state.lang,logFilterQuery]);
-  useEffect(()=>{if(view!=="logs")return;const timer=setTimeout(()=>void loadLogs(0),300);return()=>clearTimeout(timer);},[logFilterQuery]);
+  useEffect(()=>{if(view!=="logs")return;const timer=setTimeout(()=>void loadLogs(0),300);return()=>clearTimeout(timer);},[logFilterQuery,view,loadLogs]);
 
   useEffect(() => { const timer = window.setTimeout(() => { if (view === "documents") loadDocuments(query); }, 300); return () => window.clearTimeout(timer); }, [query, view, loadDocuments]);
   useEffect(() => {
@@ -510,16 +559,17 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     rememberDraft(registry.current, state);
     typeDrafts.current[state.documentType] = state;
     const snapshots = Object.fromEntries(Object.entries(typeDrafts.current).map(([type, draft]) => [type, { ...draft }]));
-    const backup = JSON.stringify({ ...state, manualDocumentNumbering: true, typeDrafts: snapshots, draftRegistry: registry.current, savedSnapshots: savedSnapshots.current, ownerEmail: user.email.trim().toLowerCase(), backupAt: Date.now() });
+    const backup = JSON.stringify({ ...state, manualDocumentNumbering: true, typeDrafts: snapshots, draftRegistry: registry.current, savedSnapshots: savedSnapshots.current, ownerEmail: user.email.trim().toLowerCase(), backupAt: currentEpochMs() });
     let sessionSaved = false, recoverySaved = false;
     try { window.sessionStorage.setItem(storageKey, backup); sessionSaved = true; } catch { /* In-memory drafts remain intact. */ }
-    try { window.localStorage.setItem(recoveryKey.current!, backup); recoverySaved = true; } catch { /* Preserve the previous successful recovery copy. */ }
+    try { window.localStorage.setItem(recoveryKey, backup); recoverySaved = true; } catch { /* Preserve the previous successful recovery copy. */ }
     if (sessionSaved && recoverySaved) storageWarning.current = false;
     else if (!storageWarning.current) {
       storageWarning.current = true;
-      setStatus(state.lang === "th" ? "เบราว์เซอร์สำรองฉบับร่างได้ไม่ครบ กรุณาบันทึกเอกสารก่อนรีเฟรชหรือปิดหน้า" : "Browser draft backup is incomplete. Save your documents before refreshing or closing this page.");
+      const warning = state.lang === "th" ? "เบราว์เซอร์สำรองฉบับร่างได้ไม่ครบ กรุณาบันทึกเอกสารก่อนรีเฟรชหรือปิดหน้า" : "Browser draft backup is incomplete. Save your documents before refreshing or closing this page.";
+      queueMicrotask(() => setStatus(warning));
     }
-  }, [state, draftRevision, storageKey, user.email]);
+  }, [state, draftRevision, storageKey, recoveryKey, user.email]);
 
   // --- Periodic Firestore Auto-Save ---
   const [firestoreUid, setFirestoreUid] = useState<string | null>(null);
@@ -681,9 +731,14 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     [firestoreUid, clearAutoSaveFeedbackTimer, flashAutoSaveCompleted],
   );
 
+  const autoSaveEditVersionRef = useRef(0);
+  const autoSaveLastAttemptVersionRef = useRef(0);
+
   useEffect(() => {
     if (view !== "builder" || state.historyVersion || state.cancelled) return;
+    const version = ++autoSaveEditVersionRef.current;
     const debounceTimer = window.setTimeout(() => {
+      autoSaveLastAttemptVersionRef.current = version;
       void persistAutoSave(activeDocument.current);
     }, 3_000);
     return () => window.clearTimeout(debounceTimer);
@@ -692,6 +747,8 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   useEffect(() => {
     if (view !== "builder" || state.historyVersion || state.cancelled) return;
     const periodicTimer = window.setInterval(() => {
+      if (autoSaveEditVersionRef.current === autoSaveLastAttemptVersionRef.current) return;
+      autoSaveLastAttemptVersionRef.current = autoSaveEditVersionRef.current;
       void persistAutoSave(activeDocument.current);
     }, 15_000);
     return () => window.clearInterval(periodicTimer);
@@ -699,16 +756,15 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   useEffect(() => {
     if (leaving.current) return;
     try { window.sessionStorage.setItem(storageKey + ":pricing", JSON.stringify({values: pricingValues, baseline: pricingBaseline.current, unmappedItems:unmappedPricingItems, sourceQuotationId:loadedQuotationId})); }
-    catch { if (pricingDirty) setStatus(state.lang === "th" ? "สำรองข้อมูล Pricing ไม่ได้ กรุณาสร้างและบันทึก Quotation ก่อนปิดหน้า" : "Pricing backup is unavailable. Create and save a quotation before closing this page."); }
+    catch {
+      if (pricingDirty) {
+        const warning = state.lang === "th" ? "สำรองข้อมูล Pricing ไม่ได้ กรุณาสร้างและบันทึก Quotation ก่อนปิดหน้า" : "Pricing backup is unavailable. Create and save a quotation before closing this page.";
+        queueMicrotask(() => setStatus(warning));
+      }
+    }
   }, [pricingValues, pricingDirty, storageKey, state.lang, unmappedPricingItems, loadedQuotationId]);
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem("optima-quote-draft-v2")) setStatus(initialState.lang === "th" ? "พบฉบับร่างรุ่นเก่าที่ไม่ระบุบัญชีเจ้าของ ระบบเก็บต้นฉบับไว้และยังไม่นำเข้า เพื่อป้องกันข้อมูลข้ามบัญชี" : "An older draft has no verified account owner. Its original copy is preserved and has not been imported to prevent cross-account exposure.");
-    } catch { /* Storage access is optional. */ }
-  }, [initialState.lang]);
   useEffect(() => { document.documentElement.lang = state.lang; }, [state.lang]);
   useEffect(() => {
-    setPayment(null);setPaymentError("");
     if (!state.id || state.documentType !== "INVOICE" || state.historyVersion || state.cancelled) return;
     let active = true;
     const id = state.id;
@@ -717,8 +773,9 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
 
       if (!active || activeDocument.current.id !== id || activeDocument.current.documentType !== "INVOICE") return;
       if (!response.ok || data.documentId !== id || !data.payment) throw new Error(data.error || "Unable to load payment status.");
+      setPaymentErrorState(null);
       setPayment({documentId:id,summary:data.payment});
-    })().catch(error=>{if(active && activeDocument.current.id===id)setPaymentError(error instanceof Error?error.message:"Unable to load payment status.");});
+    })().catch(error=>{if(active && activeDocument.current.id===id)setPaymentErrorState({documentId:id,message:error instanceof Error?error.message:"Unable to load payment status."});});
     return ()=>{active=false;};
   }, [state.id,state.documentType,state.revision,state.historyVersion,state.cancelled,paymentRefresh]);
   useEffect(() => {
@@ -801,19 +858,20 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     requestAnimationFrame(()=>{input.scrollIntoView?.({block:"center"});input.focus({preventScroll:true});input.reportValidity();});
   }
   useEffect(()=>{
-    let active=true;setReceiptSource(null);setReceiptSourceError("");setReceiptSourceLoading(false);
-    if(state.documentType!=="RECEIPT"||!state.relatedInvoiceNo)return;
-    setReceiptSourceLoading(true);
+    if(!receiptSourceKey)return;
+    let active=true;
+    const key = receiptSourceKey;
+    const invoiceNo = state.relatedInvoiceNo;
     void (async()=>{
-      const {response,data}=await readApiJson<{documents:SavedRow[];error?:string}>("/api/documents?type=INVOICE&documentNo="+encodeURIComponent(state.relatedInvoiceNo));
+      const {response,data}=await readApiJson<{documents:SavedRow[];error?:string}>("/api/documents?type=INVOICE&documentNo="+encodeURIComponent(invoiceNo));
       if(!response.ok)throw Error(data.error||"Cannot load invoice");
-      const row=data.documents.find(row=>row.documentType==="INVOICE"&&row.documentNo===state.relatedInvoiceNo);if(!row)throw Error("Invoice unavailable");
+      const row=data.documents.find(row=>row.documentType==="INVOICE"&&row.documentNo===invoiceNo);if(!row)throw Error("Invoice unavailable");
       const [documentResult,balanceResult]=await Promise.all([readApiJson<{document:{payload:Partial<State>}}>("/api/documents/"+encodeURIComponent(row.id)),readApiJson<{payment:PaymentSummary}>("/api/documents/"+encodeURIComponent(row.id)+"/reconciliation")]);
       if(!documentResult.response.ok||!balanceResult.response.ok)throw Error("Cannot load invoice balance");
-      if(active)setReceiptSource({id:row.id,no:row.documentNo,source:normalizeState(documentResult.data.document.payload),balance:balanceResult.data.payment});
-    })().catch(error=>{if(active)setReceiptSourceError(error instanceof Error?error.message:"Cannot load invoice");}).finally(()=>{if(active)setReceiptSourceLoading(false);});
+      if(active)setReceiptSourceState({key,data:{id:row.id,no:row.documentNo,source:normalizeState(documentResult.data.document.payload),balance:balanceResult.data.payment},error:"",loading:false});
+    })().catch(error=>{if(active)setReceiptSourceState({key,data:null,error:error instanceof Error?error.message:"Cannot load invoice",loading:false});});
     return()=>{active=false;};
-  },[state.documentType,state.relatedInvoiceNo,state.id,state.revision,receiptSourceRetry]);
+  },[receiptSourceKey,state.relatedInvoiceNo]);
   function useReceiptSource(){
     if(!receiptSource||receiptSource.no!==state.relatedInvoiceNo||state.documentType!=="RECEIPT"||state.id&&state.documentStatus!=="DRAFT")return;
     const source=receiptSource.source;
@@ -861,7 +919,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       const saved = normalizeState({ ...(data.payload ?? next), id: data.id, revision: data.revision, documentNo: data.documentNo, documentStatus: data.documentStatus, relatedQuotationNo: data.relatedQuotationNo, signatureKey: next.signatureKey, signatureDataUrl: "" });
       const fingerprint = stateFingerprint(original);
       const hasNewEdits = stateFingerprint(activeDocument.current) !== fingerprint;
-      savedSnapshots.current[data.id] = stateFingerprint(saved);
+      recordSavedSnapshot(data.id, stateFingerprint(saved));
       setState(current => {
         if (registry.current.activeKey !== key) return current;
         if (stateFingerprint(current) === fingerprint) return saved;
@@ -869,7 +927,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
         return { ...current, id: saved.id, revision: saved.revision, referenceSnapshots: saved.referenceSnapshots, calculationVersion: saved.calculationVersion, ...(sameSignature ? {signatureKey:saved.signatureKey,signatureDataUrl:""} : {}) };
       });
       saveAttempts.current.delete(key);
-      setLastSavedAt(Date.now());
+      setLastSavedAt(currentEpochMs());
       setAutoSaveStatus("saved");
       setPaymentRefresh(value=>value+1);
       setStatus((hasNewEdits
@@ -892,7 +950,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     ++revisionRequest.current;
     setRevisionRows([]);
     setCurrentVersion(null);
-    const requestId = ++documentRequest.current;
+    const requestId = nextDocumentGeneration();
     setImportingInvoice(false);
     setLoading(true);
     try {
@@ -902,14 +960,14 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       if (requestId !== documentRequest.current) return;
       const document = normalizeState({ ...data.document.payload, id: data.document.id, cancelled: Boolean(data.document.cancelled), revision: data.document.revision ?? data.document.payload.revision ?? 1, signatureDataUrl: "" });
       const pending = Object.values(registry.current.entries).find(entry => entry.state.id === id && isDirty(entry.state))?.state;
-      savedSnapshots.current[document.id!] = stateFingerprint(document);
+      recordSavedSnapshot(document.id!, stateFingerprint(document));
       const selected = pending ? { ...pending, cancelled: document.cancelled } : document;
       replaceDocument(selected);
       setCurrentVersion(selected);
       if (document.documentType === "QUOTATION" && !pricingDirty) {
         const imported = pricingValuesFromQuotation(selected);
         setPricingValues(imported.values);
-        pricingBaseline.current = stableFingerprint(imported.values);
+        updatePricingBaseline(stableFingerprint(imported.values));
         setUnmappedPricingItems(imported.unmappedItems);
         setLoadedQuotationId(document.id ?? "");
       }
@@ -985,7 +1043,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   }
   async function changeType(type: DocumentType) {
     if (type === state.documentType || saving || loading) return;
-    ++documentRequest.current;
+    nextDocumentGeneration();
     ++revisionRequest.current;
     setRevisionRows([]);
     setCurrentVersion(null);
@@ -1008,7 +1066,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     }
     if (type === "INVOICE" && state.documentType === "RECEIPT" && state.relatedInvoiceNo) {
       const no = state.relatedInvoiceNo.trim();
-      const requestId = ++documentRequest.current;
+      const requestId = nextDocumentGeneration();
       setLoading(true);
       try {
         const {response,data:list}=await readApiJson<{documents:SavedRow[];error?:string} >(`/api/documents?type=INVOICE&q=${encodeURIComponent(no)}`);
@@ -1020,7 +1078,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
         if (requestId!==documentRequest.current) return;
         if (!detail.ok || !data.document || data.document.payload.documentType!=="INVOICE" || data.document.payload.documentNo!==no) throw new Error(data.error || t.loadError);
         const invoice = normalizeState({...data.document.payload,id:data.document.id,revision:data.document.revision,cancelled:Boolean(data.document.cancelled),signatureDataUrl:""});
-        savedSnapshots.current[invoice.id!] = stateFingerprint(invoice);
+        recordSavedSnapshot(invoice.id!, stateFingerprint(invoice));
         activateDraft(registry.current,invoice);
         typeDrafts.current.INVOICE=invoice;
         setState(invoice);setCurrentVersion(invoice);setStatus("");
@@ -1030,7 +1088,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     }
     if (type === "QUOTATION") {
       if (state.relatedQuotationId) {
-        const requestId = ++documentRequest.current;
+        const requestId = nextDocumentGeneration();
         setLoading(true);
         try {
           const {response,data}=await readApiJson<{ document?: { id: string; payload: Partial<State>; cancelled?: boolean; revision?: number }; error?: string } >("/api/documents/" + encodeURIComponent(state.relatedQuotationId));
@@ -1038,7 +1096,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
           if (!response.ok || !data.document?.id || data.document.payload.documentType !== "QUOTATION") throw new Error(data.error || t.loadError);
           if (requestId !== documentRequest.current) return;
           const quotation = normalizeState({ ...data.document.payload, id: data.document.id, cancelled: Boolean(data.document.cancelled), revision: data.document.revision ?? data.document.payload.revision ?? 1, signatureDataUrl: "" });
-          savedSnapshots.current[quotation.id!] = stateFingerprint(quotation);
+          recordSavedSnapshot(quotation.id!, stateFingerprint(quotation));
           activateDraft(registry.current, quotation);
           typeDrafts.current.QUOTATION = quotation;
           setState(quotation);
@@ -1046,7 +1104,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
           if (!pricingDirty) {
             const imported = pricingValuesFromQuotation(quotation);
             setPricingValues(imported.values);
-            pricingBaseline.current = stableFingerprint(imported.values);
+            updatePricingBaseline(stableFingerprint(imported.values));
             setUnmappedPricingItems(imported.unmappedItems);
             setLoadedQuotationId(quotation.id ?? "");
           }
@@ -1094,7 +1152,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
   async function importInvoiceScope() {
     if (state.documentType !== "INVOICE" || !state.relatedQuotationId || saving || loading || state.cancelled || state.historyVersion || state.id && state.documentStatus !== "DRAFT") return;
     if (!window.confirm(state.lang === "th" ? "นำรายละเอียดจาก Quotation มาแทนรายการ Invoice ปัจจุบันหรือไม่? ระบบจะล้างยอด จำนวนที่แสดง ส่วนลดของรายการและส่วนลดท้ายเอกสาร ให้กรอกใหม่ ระบบจะนำข้อมูลลูกค้า สกุลเงิน และผู้ออกเอกสารจาก Quotation มาด้วย โดยไม่แก้ Quotation ต้นฉบับ" : "Replace the current Invoice items with quotation details? Item amounts, quantity display, item discounts and document discount will be cleared for fresh entry. Customer, currency and issuer fields will also be copied from the quotation. The original quotation is preserved.")) return;
-    const requestId = ++documentRequest.current;
+    const requestId = nextDocumentGeneration();
     const sourceId = state.relatedQuotationId;
     setImportingInvoice(true); setLoading(true);
     try {
@@ -1136,7 +1194,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     if (unmappedPricingItems > 0) { setStatus(state.lang === "th" ? "Quotation มีรายการที่ Pricing ไม่รองรับ กรุณาแก้ในเอกสารโดยตรง" : "Quotation contains unmatched items. Edit the document directly to preserve all items."); return; }
     const next = newDocument(state.lang);
     setLoadedQuotationId("");
-    ++documentRequest.current;
+    nextDocumentGeneration();
     setLoading(false);
     setImportingInvoice(false);
     const quotation: State = {
@@ -1151,7 +1209,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       items: draft.items.map((item) => ({ ...item, id: newId() })),
     };
     replaceDocument(quotation);
-    pricingBaseline.current = stableFingerprint(pricingValues);
+    updatePricingBaseline(stableFingerprint(pricingValues));
     setView("builder");
     setStatus(state.lang === "th" ? "นำข้อมูลราคามาสร้าง Quotation แล้ว กรุณากรอกข้อมูลลูกค้าและเลขที่เอกสาร" : "Pricing transferred to a new quotation. Complete the client details and document number.");
   }
@@ -1161,7 +1219,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       const imported = pricingValuesFromQuotation(quotation);
       if (pricingDirty && stableFingerprint(imported.values) !== stableFingerprint(pricingValues) && !window.confirm(state.lang === "th" ? "Pricing มีข้อมูลที่แก้ไขค้างอยู่ ต้องการแทนด้วยข้อมูลจาก Quotation นี้หรือไม่?" : "Pricing has pending edits. Replace them with this quotation's inputs?")) { setView("pricing"); return; }
       setPricingValues(imported.values);
-      pricingBaseline.current = stableFingerprint(imported.values);
+      updatePricingBaseline(stableFingerprint(imported.values));
       setLoadedQuotationId(quotation.id ?? "");
       setUnmappedPricingItems(imported.unmappedItems);
     }
@@ -1171,7 +1229,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     if(!settingsReady||!profileReady){setStatus(state.lang==='th'?'กรุณารอโหลดการตั้งค่าหรือลองใหม่ในเมนูตั้งค่า':'Wait for settings to load or retry in Settings.');return;}
     if (saving || !confirmDiscard()) return;
     if (state.documentType === "QUOTATION" && pricingDirty && !window.confirm(state.lang === "th" ? "Pricing มีงานค้างที่ยังไม่บันทึก ต้องการล้างเพื่อเริ่ม Quotation ใหม่หรือไม่?" : "Pricing has unsaved work. Clear it to start a new quotation?")) return;
-    ++documentRequest.current;
+    nextDocumentGeneration();
     ++revisionRequest.current;
     setRevisionRows([]);
     setCurrentVersion(null);
@@ -1186,8 +1244,9 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     typeDrafts.current[state.documentType] = next;
     setState(next);setEditorStage("details");setExpandedItem(next.items[0]?.id??"");
     if (state.documentType === "QUOTATION") {
-      setPricingValues(blankPricingValues());
-      pricingBaseline.current = stableFingerprint(blankPricingValues());
+      const blank = blankPricingValues();
+      setPricingValues(blank);
+      updatePricingBaseline(stableFingerprint(blank));
       setUnmappedPricingItems(0);
       setLoadedQuotationId("");
     }
@@ -1220,7 +1279,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
     setState(normalizeState({ ...row.payload, id: currentVersion.id, revision: row.revision, documentStatus: row.status as DocumentStatus, historyVersion: true }));
   }
   function signOut(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (saving || pendingDrafts && !window.confirm(state.lang === "th" ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้" : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.")) {event.preventDefault();return;}
+    if (saving || hasPendingDrafts() && !window.confirm(state.lang === "th" ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้" : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.")) {event.preventDefault();return;}
     // Only the calculator session is reset. Document and legacy recovery copies remain.
     leaving.current = true;
     void firebaseSignOut(getFirebaseAuthClient()).catch(() => {});
@@ -1252,12 +1311,12 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
           <p>{view === "pricing" ? (state.lang === "th" ? "คำนวณราคา ตรวจสอบ Margin และเตรียมข้อมูลสำหรับ Quotation" : "Calculate pricing, check margin and prepare quotation data") : view === "builder" ? state.documentNo || (state.lang === "th" ? "ยังไม่ได้ระบุเลขที่เอกสาร" : "Document number not entered") : user.email}</p>
           {view === "builder" && (
             <div className="topbar-meta-strip">
-              <small className={`draft-state ${isDirty(state) ? "pending" : ""}`} role="status">
+              <small className={`draft-state ${dirty ? "pending" : ""}`} role="status">
                 {loading
                   ? state.lang === "th" ? "กำลังโหลด…" : "Loading…"
                   : state.historyVersion
                     ? state.lang === "th" ? "ฉบับย้อนหลัง · อ่านอย่างเดียว" : "Historical · read only"
-                    : isDirty(state)
+                    : dirty
                       ? state.lang === "th" ? "มีการเปลี่ยนแปลงที่ยังไม่บันทึก" : "Unsaved changes"
                       : state.id
                         ? state.lang === "th" ? "บันทึกแล้ว" : "Saved"
@@ -1332,7 +1391,7 @@ function WorkspaceApp({ user, role, signOutPath, initialState, initialDrafts, se
       {printOptionsOpen && <div className="pdf-options-backdrop" role="presentation" onMouseDown={() => setPrintOptionsOpen(false)}><section className="pdf-options" role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" onMouseDown={(event) => event.stopPropagation()}><div className="pdf-options-head"><div><h2 id="pdf-options-title">{state.lang === "th" ? "เลือกรูปแบบ PDF" : "Choose PDF layout"}</h2><p>{state.lang === "th" ? "เลือกรูปแบบการจัดหน้าเมื่อเนื้อหาเกิน 1 หน้า" : "Choose how content is arranged when it exceeds one page."}</p></div><button type="button" aria-label={state.lang === "th" ? "ปิด" : "Close"} onClick={() => setPrintOptionsOpen(false)}>×</button></div><div className="pdf-option-grid"><button type="button" onClick={() => printDocument("fit")}><span className="pdf-option-icon"><FileText/></span><strong>{state.lang === "th" ? "บีบให้เหลือ 1 หน้า" : "Fit to one page"}</strong><small>{state.lang === "th" ? "ลดขนาดเอกสารอัตโนมัติให้พอดีกระดาษ A4 หน้าเดียว" : "Automatically scales the document to one A4 page."}</small></button><button type="button" onClick={() => printDocument("paginate")}><span className="pdf-option-icon"><Printer/></span><strong>{state.lang === "th" ? "จัดหน้าอัตโนมัติหลายหน้า" : "Arrange across pages"}</strong><small>{state.lang === "th" ? "แสดงเนื้อหาครบทุกหน้า และทำซ้ำหัวกระดาษเมื่อขึ้นหน้าใหม่" : "Keeps all content and repeats the header on every page."}</small></button></div></section></div>}
 
       <div className="workspace-persistent-view" hidden={view!=="withholding"}>{role==='ADMIN'&&withholdingVisited&&<WithholdingPanel lang={state.lang} company={companySettings} onDirty={setWithholdingDirty}/>}</div>
-      <div className="workspace-persistent-view" hidden={view!=="settings"}>{settingsVisited&&<SettingsPanel lang={state.lang} email={user.email} role={role} profile={issuerProfile} defaults={documentDefaults} company={companySettings} ready={settingsReady} error={profileError||settingsError} onRetry={()=>setSettingsRetry(n=>n+1)} onProfile={useProfile} onDefaults={useDefaults} onCompany={useCompany} onDirty={setSettingsDirty}/>}</div>
+      <div className="workspace-persistent-view" hidden={view!=="settings"}>{settingsVisited&&<SettingsPanel lang={state.lang} email={user.email} role={role} profile={issuerProfile} defaults={documentDefaults} company={companySettings} ready={settingsReady} error={profileError||settingsError} onRetry={()=>{setProfileError('');setSettingsError('');setSettingsReady(false);setSettingsRetry(n=>n+1);}} onProfile={useProfile} onDefaults={useDefaults} onCompany={useCompany} onDirty={setSettingsDirty}/>}</div>
       {view === "pricing" && <PricingCalculator lang={state.lang} input={pricingValues} setInput={(next) => { const updated = typeof next === "function" ? next(pricingValues) : next; setPricingValues(updated); if (state.documentType === "QUOTATION" && state.id === loadedQuotationId && !state.historyVersion && !state.cancelled) patch({ pricingContext: updated }); }} unmappedItems={unmappedPricingItems} />}
 
       {view === "builder" && <><div className={`workspace workspace-${previewMode}`}>

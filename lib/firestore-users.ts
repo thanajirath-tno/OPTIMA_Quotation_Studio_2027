@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   getAdminAccessToken,
+  getAuthProviderConfig,
   isUsingTestAuthProvider,
   normalizeEmailAddress,
 } from "./auth-provider";
@@ -71,6 +72,10 @@ function documentsBaseUrl(cfg: FirestoreRestConfig): string {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(cfg.databaseId)}/documents`;
 }
 
+export function isFirestoreUsersConfigured(): boolean {
+  return getFirestoreRestConfig() !== null;
+}
+
 export function extractFirebaseIdTokenFromRequest(request?: Request): string | undefined {
   if (!request) return undefined;
   const raw = request.headers.get("x-firebase-id-token")?.trim();
@@ -81,8 +86,13 @@ export function extractFirebaseIdTokenFromRequest(request?: Request): string | u
 
 async function resolveBearerToken(idToken?: string): Promise<string | null> {
   if (idToken && idToken.trim()) return idToken.trim();
-  const adminToken = await getAdminAccessToken();
-  return adminToken || null;
+  // Only use IAM admin token when an explicit project service account is configured;
+  // Starter Tier Cloud Run metadata tokens belong to the host project and get 403 on user Firestore.
+  if (getAuthProviderConfig().serviceAccountJson) {
+    const adminToken = await getAdminAccessToken();
+    return adminToken || null;
+  }
+  return null;
 }
 
 type FirestoreValue =
@@ -154,13 +164,13 @@ function encodeAppUserDoc(record: FirestoreAppUser): { fields: Record<string, Fi
   };
 }
 
-export async function listFirestoreUsers(
+export async function listFirestoreUsersWithStatus(
   idToken?: string,
-): Promise<FirestoreAppUser[] | null> {
+): Promise<{ ok: true; users: FirestoreAppUser[] } | { ok: false; error: string }> {
   const cfg = getFirestoreRestConfig();
-  if (!cfg) return null;
+  if (!cfg) return { ok: false, error: "FIRESTORE_NOT_CONFIGURED" };
   const bearer = await resolveBearerToken(idToken);
-  if (!bearer) return null;
+  if (!bearer) return { ok: false, error: "FIRESTORE_AUTH_MISSING" };
 
   try {
     const url = `${documentsBaseUrl(cfg)}/app_users?pageSize=500`;
@@ -170,7 +180,11 @@ export async function listFirestoreUsers(
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      console.error("Firestore app_users list failed:", res.status, text.slice(0, 300));
+      return { ok: false, error: `FIRESTORE_READ_${res.status}` };
+    }
     const data = (await res.json()) as { documents?: FirestoreDocumentPayload[] };
     const docs = Array.isArray(data.documents) ? data.documents : [];
     const parsed: FirestoreAppUser[] = [];
@@ -178,10 +192,18 @@ export async function listFirestoreUsers(
       const user = parseAppUserDoc(doc);
       if (user) parsed.push(user);
     }
-    return parsed;
-  } catch {
-    return null;
+    return { ok: true, users: parsed };
+  } catch (error) {
+    console.error("Firestore app_users list error:", error);
+    return { ok: false, error: "FIRESTORE_NETWORK_ERROR" };
   }
+}
+
+export async function listFirestoreUsers(
+  idToken?: string,
+): Promise<FirestoreAppUser[] | null> {
+  const result = await listFirestoreUsersWithStatus(idToken);
+  return result.ok ? result.users : null;
 }
 
 export async function getFirestoreUser(

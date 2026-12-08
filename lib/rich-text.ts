@@ -2,7 +2,6 @@
 export type RichNode = {type:string;text?:string;marks?:{type:string}[];attrs?:Record<string,unknown>;content?:RichNode[]};
 export type RichDoc = RichNode & {type:'doc'};
 export type RichFields = Partial<Record<'description'|'details'|'programTitle'|'paymentTerms'|'notes',RichDoc>>;
-const blocks = new Set(['paragraph','bulletList','orderedList','listItem']);
 export function richPlain(node:RichNode):string {
   if(node.type==='text')return node.text??'';
   if(node.type==='hardBreak')return '\n';

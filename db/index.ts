@@ -8,8 +8,8 @@ import {sourceIsIssued} from '../lib/payment-workflow';
 import {QuotationDependencyError} from '../lib/payment-guard-errors';
 export const STORE_KEY='optima-records/v1/manifest.json';
 const PREFIX='optima-records/v1/chunks/', MAX_BYTES=STORAGE_LIMITS.bytes, SHARDS=32;
-type Row=Record<string,any>;
-type AnyTable={tableName:string;$inferSelect:any;$inferInsert:any};
+type Row=Record<string,unknown>;
+type AnyTable={tableName:string;$inferSelect:unknown;$inferInsert:unknown};
 type Part={key:string;bytes:number;count:number;sha256:string};
 type Manifest={documentIndexSource?:string;documentIndex?:Part;recovery?:{id:string;owner:string;email:string;startedAt:string};format:'OPTIMA_R2_RECORDS_V1';revision:number;commitId:string;committedAt?:number;tables:Record<string,Array<Part|null>>;migration?:Record<string,unknown>};
 const context=new AsyncLocalStorage<RecordContext>();
@@ -21,7 +21,7 @@ export async function verifyRecordStorage(){const ctx=await RecordContext.open()
 class RecordContext {
  manifest:Manifest;etag:string|null;loaded=new Map<string,Row[]>();dirty=new Set<string>();initializing=false;metadataDirty=false;
  private constructor(manifest:Manifest,etag:string|null){this.manifest=manifest;this.etag=etag;}
- static async open():Promise<RecordContext>{let object=await env.BUCKET.get(STORE_KEY);let manifest:Manifest=object?await object.json<Manifest>():{format:'OPTIMA_R2_RECORDS_V1',revision:0,commitId:'',tables:Object.fromEntries(recordTables.map(t=>[t.tableName,Array(SHARDS).fill(null)]))};if(manifest.format!=='OPTIMA_R2_RECORDS_V1'||!Number.isSafeInteger(manifest.revision))throw Error('Record store format is invalid');
+ static async open():Promise<RecordContext>{const object=await env.BUCKET.get(STORE_KEY);const manifest:Manifest=object?await object.json<Manifest>():{format:'OPTIMA_R2_RECORDS_V1',revision:0,commitId:'',tables:Object.fromEntries(recordTables.map(t=>[t.tableName,Array(SHARDS).fill(null)]))};if(manifest.format!=='OPTIMA_R2_RECORDS_V1'||!Number.isSafeInteger(manifest.revision))throw Error('Record store format is invalid');
  if(!Object.prototype.hasOwnProperty.call(manifest.tables,'withholding_records'))manifest.tables={...manifest.tables,withholding_records:Array(SHARDS).fill(null)};
  return new RecordContext(manifest,object?.etag??null);}
 
@@ -49,7 +49,7 @@ class RecordContext {
  if(!result){await env.BUCKET.delete(created);return false;}return true;
  }catch(error){/* Immutable unreferenced chunks are retained on ambiguous network failures. */throw error;}}
 }
-function documentMetadata(row:Row){const {payload,...metadata}=row;const value=JSON.parse(payload);return {...metadata,projectCode:String(value.projectCode??''),clientPo:String(value.clientPo??''),issuerName:String(value.issuerName??'')};}
+function documentMetadata(row:Row){const {payload,...metadata}=row;const value=JSON.parse(String(payload));return {...metadata,projectCode:String(value.projectCode??''),clientPo:String(value.clientPo??''),issuerName:String(value.issuerName??'')};}
 function guard(previous:DocumentRow|undefined,next:DocumentRow,docs:DocumentRow[]){
  // Apply the reverse dependency check inside the same conditional commit as
  // Invoice issuance. Concurrent callers recheck it after any manifest conflict.
@@ -73,13 +73,13 @@ function guard(previous:DocumentRow|undefined,next:DocumentRow,docs:DocumentRow[
  if(next.documentType==='INVOICE'&&value.relatedQuotationId&&issuedRecord(next)){const quote=docs.find(r=>r.id===value.relatedQuotationId&&r.documentType==='QUOTATION'&&r.status!=='CANCELLED');if(!quote)throw Error('OPTIMA_SOURCE_QUOTATION_UNAVAILABLE');if(value.workflowVersion===1&&(!previous||!issuedRecord(previous))&&!sourceIsIssued(quote.status))throw Error('OPTIMA_SOURCE_NOT_ISSUED');if(docs.filter(r=>r.documentType==='INVOICE'&&issuedRecord(r)&&JSON.parse(r.payload).relatedQuotationId===quote.id).reduce((s,r)=>s+recordedBeforeVatMinor(r),0)>recordedBeforeVatMinor(quote))throw Error('OPTIMA_INVOICE_LIMIT');}
  if(next.documentType==='RECEIPT'&&value.relatedInvoiceNo&&issuedRecord(next)){const invoice=docs.find(r=>r.documentNo===String(value.relatedInvoiceNo).trim()&&r.documentType==='INVOICE'&&r.status!=='CANCELLED');if(!invoice)throw Error('OPTIMA_SOURCE_INVOICE_UNAVAILABLE');if(value.workflowVersion===1&&(!previous||!issuedRecord(previous))&&!sourceIsIssued(invoice.status))throw Error('OPTIMA_SOURCE_NOT_ISSUED');const receipts=docs.filter(r=>r.documentType==='RECEIPT'&&issuedRecord(r)&&String(JSON.parse(r.payload).relatedInvoiceNo??'').trim()===invoice.documentNo);if(receipts.reduce((s,r)=>s+recordedBeforeVatMinor(r),0)>recordedBeforeVatMinor(invoice)||receipts.reduce((s,r)=>s+r.totalMinor,0)>invoice.totalMinor)throw Error('OPTIMA_RECEIPT_LIMIT');}}
 async function current(){return context.getStore()??await RecordContext.open();}
-type Projection=Record<string,Column<any>>;
+type Projection=Record<string,Column<unknown>>;
 type Projected<S extends Projection>={[K in keyof S]:S[K] extends Column<infer T>?T:never};
 class Query<R> implements PromiseLike<R[]> {private filter?:Predicate;private sort?:{field:Column;direction:number};private take=Infinity;private skip=0;
  constructor(private table:AnyTable,private selection?:Projection){}
  where(filter?:Predicate){this.filter=filter;return this;}orderBy(sort:{field:Column;direction:number}){this.sort=sort;return this;}limit(n:number){this.take=n;return this;}offset(n:number){this.skip=n;return this;}
- async execute(){const ctx=await current(),hint=this.filter?.lookup;let rows=(await (hint&&hint.key===primary(this.table.tableName)&&typeof hint.value==='string'?ctx.rowsForPrimary(this.table.tableName,hint.value):ctx.rows(this.table.tableName))).filter(r=>!this.filter||this.filter(r));if(this.sort){const {field,direction}=this.sort;rows=rows.slice().sort((a,b)=>{const x=field.value(a) as any,y=field.value(b) as any;return x===y?0:(x<y?-1:1)*direction;});}rows=rows.slice(this.skip,this.skip+this.take);return rows.map(r=>this.selection?Object.fromEntries(Object.entries(this.selection).map(([key,col])=>[key,col.value(r)])):{...r}) as R[];}
- then<T1=R[],T2=never>(ok?:((rows:R[])=>T1|PromiseLike<T1>)|null,fail?:((error:any)=>T2|PromiseLike<T2>)|null):Promise<T1|T2>{return this.execute().then(ok,fail);}}
+ async execute(){const ctx=await current(),hint=this.filter?.lookup;let rows=(await (hint&&hint.key===primary(this.table.tableName)&&typeof hint.value==='string'?ctx.rowsForPrimary(this.table.tableName,hint.value):ctx.rows(this.table.tableName))).filter(r=>!this.filter||this.filter(r));if(this.sort){const {field,direction}=this.sort;rows=rows.slice().sort((a,b)=>{const x=field.value(a) as string|number,y=field.value(b) as string|number;return x===y?0:(x<y?-1:1)*direction;});}rows=rows.slice(this.skip,this.skip+this.take);return rows.map(r=>this.selection?Object.fromEntries(Object.entries(this.selection).map(([key,col])=>[key,col.value(r)])):{...r}) as R[];}
+ then<T1=R[],T2=never>(ok?:((rows:R[])=>T1|PromiseLike<T1>)|null,fail?:((error:unknown)=>T2|PromiseLike<T2>)|null):Promise<T1|T2>{return this.execute().then(ok,fail);}}
 class Write<R extends Row> implements PromiseLike<void>{conflict?:{target:Column;set:Row};filter?:Predicate;
  constructor(private table:Table<R>,private values:R[]|Row,private kind:'insert'|'update'){}
  onConflictDoUpdate(conflict:{target:Column;set:Row}){this.conflict=conflict;return this;}where(filter:Predicate){this.filter=filter;return this;}
@@ -91,7 +91,7 @@ class Write<R extends Row> implements PromiseLike<void>{conflict?:{target:Column
  if(name==='documents'){const numbers=new Set();for(const row of rows){if(numbers.has(row.documentNo))throw Error('UNIQUE constraint failed: documents.document_no');numbers.add(row.documentNo);}for(const c of changes)guard(c.old as DocumentRow|undefined,c.next as DocumentRow,rows as DocumentRow[]);}
  if(name==='document_revisions'){const versions=new Set();for(const row of rows){const key=row.documentId+':'+row.revision;if(versions.has(key))throw Error('document_revisions version conflict');versions.add(key);}}
  await ctx.change(name,rows);}
- then<T1=void,T2=never>(ok?:((value:void)=>T1|PromiseLike<T1>)|null,fail?:((error:any)=>T2|PromiseLike<T2>)|null):Promise<T1|T2>{return this.execute().then(ok,fail);}}
+ then<T1=void,T2=never>(ok?:((value:void)=>T1|PromiseLike<T1>)|null,fail?:((error:unknown)=>T2|PromiseLike<T2>)|null):Promise<T1|T2>{return this.execute().then(ok,fail);}}
 export function getDb(){return {
  async documentMetadata(){return (await current()).documentMetadata();},
  async recovery(){return (await current()).manifest.recovery??null;},
@@ -99,9 +99,9 @@ export function getDb(){return {
  select<S extends Projection|undefined=undefined>(selection?:S){return {from<T extends AnyTable>(table:T){return new Query<S extends Projection?Projected<S>:T['$inferSelect']>(table,selection);}};},
  insert<R extends Row>(table:Table<R>){return {values(value:Partial<R>|Partial<R>[]){return new Write(table,(Array.isArray(value)?value:[value]) as R[],'insert');}};},
  update<R extends Row>(table:Table<R>){return {set(value:Row){return new Write(table,value,'update');}};},
- async batch<const T extends readonly PromiseLike<any>[]>(commands:T):Promise<{[K in keyof T]:Awaited<T[K]>}>{const result=[];for(const cmd of commands)result.push(await cmd);return result as any;},
+ async batch<const T extends readonly PromiseLike<unknown>[]>(commands:T):Promise<{[K in keyof T]:Awaited<T[K]>}>{const result:unknown[]=[];for(const cmd of commands)result.push(await cmd);return result as {[K in keyof T]:Awaited<T[K]>};},
  async statistics(){const ctx=await current();const counts=Object.fromEntries(recordTables.map(t=>[t.tableName,(ctx.manifest.tables[t.tableName]??[]).reduce((s,p)=>s+(p?.count??0),0)]));const payloadBytes=Object.values(ctx.manifest.tables).flat().reduce((s,p)=>s+(p?.bytes??0),0);return {...storageHealth(counts,payloadBytes),recovery:ctx.manifest.recovery??null};}
  };}
-export function storageHandler<F extends (...args:any[])=>Promise<Response>>(handler:F,options:{recovery?:boolean}={}):F{return (async(...args:any[])=>{for(let attempt=0;attempt<12;attempt++){try{const ctx=await RecordContext.open();if(ctx.manifest.migration?.verified===false)return Response.json({error:'Storage verification is incomplete; writes remain paused.'},{status:503});if(ctx.manifest.recovery&&!options.recovery&&args[0] instanceof Request&&!['GET','HEAD'].includes(args[0].method))return Response.json({error:'Recovery in progress. Writes are paused; your draft is preserved.'},{status:503});const response=await context.run(ctx,()=>handler(...args.map(arg=>arg instanceof Request?arg.clone():arg)));if(!response.ok||!ctx.dirty.size&&!ctx.metadataDirty)return response;if(ctx.manifest.recovery&&!options.recovery)return Response.json({error:'Recovery in progress; writes paused.'},{status:503});if(await ctx.commit())return response;}catch(error){if(!/10058|10031|10043|TooManyRequests|ServiceUnavailable/.test(String(error))){console.error('record storage',error);return Response.json({error:'Record storage is unavailable. No partial records were published; your draft is preserved.'},{status:503});}}await new Promise(resolve=>setTimeout(resolve,1100+Math.floor(Math.random()*200)));}return Response.json({error:'Concurrent updates exceeded retry budget. Your draft is preserved; retry.'},{status:409});}) as F;}
+export function storageHandler<F extends (...args:never[])=>Promise<Response>>(handler:F,options:{recovery?:boolean}={}):F{return (async(...args:unknown[])=>{for(let attempt=0;attempt<12;attempt++){try{const ctx=await RecordContext.open();if(ctx.manifest.migration?.verified===false)return Response.json({error:'Storage verification is incomplete; writes remain paused.'},{status:503});if(ctx.manifest.recovery&&!options.recovery&&args[0] instanceof Request&&!['GET','HEAD'].includes(args[0].method))return Response.json({error:'Recovery in progress. Writes are paused; your draft is preserved.'},{status:503});const response=await context.run(ctx,()=>handler(...(args.map(arg=>arg instanceof Request?arg.clone():arg) as Parameters<F>)));if(!response.ok||!ctx.dirty.size&&!ctx.metadataDirty)return response;if(ctx.manifest.recovery&&!options.recovery)return Response.json({error:'Recovery in progress; writes paused.'},{status:503});if(await ctx.commit())return response;}catch(error){if(!/10058|10031|10043|TooManyRequests|ServiceUnavailable/.test(String(error))){console.error('record storage',error);return Response.json({error:'Record storage is unavailable. No partial records were published; your draft is preserved.'},{status:503});}}await new Promise(resolve=>setTimeout(resolve,1100+Math.floor(Math.random()*200)));}return Response.json({error:'Concurrent updates exceeded retry budget. Your draft is preserved; retry.'},{status:409});}) as unknown as F;}
 
 export async function initializeRecords(tables:Record<string,Row[]>,migration:Record<string,unknown>){const ctx=context.getStore();if(!ctx||ctx.etag)throw Error('Record storage is already initialized');ctx.initializing=true;ctx.manifest.migration=migration;for(const table of recordTables)await ctx.change(table.tableName,tables[table.tableName]??[]);}

@@ -82,6 +82,7 @@ export default function AccessManager({
   const [users, setUsers] = useState<UserEntry[]>([]);
   const [providerConfigured, setProviderConfigured] = useState<boolean>(true);
   const [mailProvider, setMailProvider] = useState<MailProviderInfo | null>(null);
+  const [firestoreSynced, setFirestoreSynced] = useState<boolean>(true);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserEntry["role"]>("USER");
   const [sendWelcomeOnAdd, setSendWelcomeOnAdd] = useState(true);
@@ -131,6 +132,7 @@ export default function AccessManager({
         users?: UserEntry[];
         providerConfigured?: boolean;
         mailProvider?: MailProviderInfo;
+        firestoreSynced?: boolean;
         error?: string;
       }>("/api/users", undefined, Object.keys(fbHeaders).length ? fbHeaders : undefined);
       if (
@@ -154,6 +156,9 @@ export default function AccessManager({
         }
         if (data.mailProvider) {
           setMailProvider(data.mailProvider);
+        }
+        if (typeof data.firestoreSynced === "boolean") {
+          setFirestoreSynced(data.firestoreSynced);
         }
       }
     } catch (e) {
@@ -543,6 +548,13 @@ export default function AccessManager({
             >
               {th ? "ลองใหม่" : "Retry"}
             </button>
+          </p>
+        )}
+        {!loading && !loadError && !firestoreSynced && (
+          <p className="access-error" role="alert">
+            {th
+              ? "เซสชันเดิมยังไม่ได้เชื่อมต่อกับ Cloud Firestore — กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งเพื่อโหลดและบันทึกรายชื่อผู้ใช้แบบถาวร"
+              : "This session is not connected to Cloud Firestore yet — please sign out and sign in once to load and save users permanently."}
           </p>
         )}
         {error && (

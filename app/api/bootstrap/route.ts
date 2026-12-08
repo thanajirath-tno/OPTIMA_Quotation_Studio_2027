@@ -12,7 +12,9 @@ export async function POST(request:Request){
  const originHeader=request.headers.get("origin");
  const expectedOrigin=local?("http://127.0.0.1:"+(process.env.PORT||"3000")):process.env.OPTIMA_PUBLIC_ORIGIN;
  const hostHeader=request.headers.get("x-forwarded-host")||request.headers.get("host");
- const sameHost=Boolean(local&&originHeader&&hostHeader&&new URL(originHeader).host===hostHeader);
+ let parsedOriginHost="";
+ if(originHeader){try{parsedOriginHost=new URL(originHeader).host;}catch{return new Response(null,{status:403});}}
+ const sameHost=Boolean(local&&parsedOriginHost&&hostHeader&&parsedOriginHost===hostHeader);
  if(!originHeader||(originHeader!==expectedOrigin&&!sameHost))return new Response(null,{status:403});
  const completed=await storageHandler(async(req:Request)=>{
   void req;

@@ -2,11 +2,13 @@ import { eq } from "../db/query";
 import { getDb } from "../db";
 import { appUsers } from "../db/schema";
 import {
-  getChatGPTUser,
   getSessionAuthResult,
   type ChatGPTUser,
 } from "../app/chatgpt-auth";
-import { isValidSameOriginRequest } from "./auth-session";
+import {
+  getSessionFirebaseIdToken,
+  isValidSameOriginRequest,
+} from "./auth-session";
 import {
   extractFirebaseIdTokenFromRequest,
   getFirestoreUser,
@@ -64,8 +66,10 @@ export async function isAdmin(user: { email: string }): Promise<boolean> {
 }
 
 export async function getAllowedUser(): Promise<ChatGPTUser | null> {
-  const user = await getChatGPTUser();
-  return user && (await accessRole(user)) ? user : null;
+  const auth = await getSessionAuthResult();
+  if (auth.status !== "authenticated") return null;
+  const firebaseIdToken = await getSessionFirebaseIdToken(auth.session);
+  return (await accessRole(auth.user, firebaseIdToken)) ? auth.user : null;
 }
 
 export type ApiAuthResult =
@@ -74,6 +78,7 @@ export type ApiAuthResult =
       user: ChatGPTUser;
       role: "ADMIN" | "USER";
       authMethod: "session" | "iap" | "oai_header";
+      firebaseIdToken?: string;
     }
   | {
       ok: false;
@@ -124,10 +129,11 @@ export async function requireApiUser(request?: Request): Promise<ApiAuthResult> 
     };
   }
 
-  const role = await accessRole(
-    auth.user,
-    extractFirebaseIdTokenFromRequest(request),
-  );
+  const sessionIdToken = await getSessionFirebaseIdToken(auth.session);
+  const firebaseIdToken =
+    sessionIdToken ?? extractFirebaseIdTokenFromRequest(request);
+
+  const role = await accessRole(auth.user, firebaseIdToken);
   if (!role) {
     return {
       ok: false,
@@ -143,6 +149,7 @@ export async function requireApiUser(request?: Request): Promise<ApiAuthResult> 
     user: auth.user,
     role,
     authMethod: auth.authMethod,
+    firebaseIdToken,
   };
 }
 

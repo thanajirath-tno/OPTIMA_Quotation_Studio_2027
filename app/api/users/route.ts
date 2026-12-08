@@ -14,7 +14,8 @@ import {
 import { revokeAllSessionsForEmail } from "../../../lib/auth-session";
 import {
   extractFirebaseIdTokenFromRequest,
-  listFirestoreUsers,
+  isFirestoreUsersConfigured,
+  listFirestoreUsersWithStatus,
   recordFirestoreSetupToken,
   upsertFirestoreUser,
 } from "../../../lib/firestore-users";
@@ -62,10 +63,14 @@ interface MergedUserRecord {
   } | null;
 }
 
-async function loadMergedUsers(idToken?: string): Promise<MergedUserRecord[]> {
-  const [localUsers, remoteUsers] = await Promise.all([
+async function loadMergedUsers(idToken?: string): Promise<{
+  users: MergedUserRecord[];
+  firestoreSynced: boolean;
+  firestoreError?: string;
+}> {
+  const [localUsers, remoteResult] = await Promise.all([
     getDb().select().from(appUsers).orderBy(asc(appUsers.email)),
-    listFirestoreUsers(idToken),
+    listFirestoreUsersWithStatus(idToken),
   ]);
 
   const byEmail = new Map<string, MergedUserRecord>();
@@ -83,8 +88,8 @@ async function loadMergedUsers(idToken?: string): Promise<MergedUserRecord[]> {
     });
   }
 
-  if (remoteUsers) {
-    for (const remote of remoteUsers) {
+  if (remoteResult.ok) {
+    for (const remote of remoteResult.users) {
       const email = normalizedEmail(remote.email);
       const local = byEmail.get(email);
       if (!local) {
@@ -120,15 +125,21 @@ async function loadMergedUsers(idToken?: string): Promise<MergedUserRecord[]> {
     }
   }
 
-  return Array.from(byEmail.values()).sort((a, b) => a.email.localeCompare(b.email));
+  const firestoreConfigured = isFirestoreUsersConfigured();
+  return {
+    users: Array.from(byEmail.values()).sort((a, b) => a.email.localeCompare(b.email)),
+    firestoreSynced: !firestoreConfigured || remoteResult.ok,
+    firestoreError:
+      firestoreConfigured && !remoteResult.ok ? remoteResult.error : undefined,
+  };
 }
 
 async function handleGET(request: Request) {
   const auth = await requireApiAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const idToken = extractFirebaseIdTokenFromRequest(request);
-  const users = await loadMergedUsers(idToken);
+  const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
+  const { users, firestoreSynced, firestoreError } = await loadMergedUsers(idToken);
   const bootstrapAdmin = bootstrapAdminEmail();
   const bootstrapEntry = bootstrapAdmin
     ? users.find((x) => x.email === bootstrapAdmin)
@@ -171,6 +182,8 @@ async function handleGET(request: Request) {
       users: list,
       providerConfigured: isPasswordAuthConfigured(),
       mailProvider: getMailProviderStatus(),
+      firestoreSynced,
+      ...(firestoreError ? { firestoreError } : {}),
     },
     { headers: NO_STORE },
   );
@@ -236,9 +249,9 @@ async function handlePOST(request: Request) {
     );
   }
 
-  const idToken = extractFirebaseIdTokenFromRequest(request);
+  const idToken = auth.firebaseIdToken ?? extractFirebaseIdTokenFromRequest(request);
   const db = getDb();
-  const allUsers = await loadMergedUsers(idToken);
+  const { users: allUsers } = await loadMergedUsers(idToken);
   const existing = allUsers.find((entry) => entry.email === email);
 
   // Never allow disabling or demoting the last active ADMIN in the system.
@@ -266,6 +279,41 @@ async function handlePOST(request: Request) {
     changedAt: now,
   });
 
+  // Persist durably to Cloud Firestore FIRST when configured so we never report success
+  // for an ephemeral-only write that would vanish on logout or container recycle.
+  const firestoreConfigured = isFirestoreUsersConfigured();
+  let nextInviteSentAt = existing?.inviteSentAt ?? "";
+
+  if (firestoreConfigured) {
+    const initialWrite = await upsertFirestoreUser(
+      {
+        email,
+        role: typedRole,
+        active: input.active,
+        authProviderUid: existing?.authProviderUid ?? "",
+        legacyUserId: existing?.legacyUserId ?? "",
+        inviteSentAt: nextInviteSentAt,
+        updatedAt: now,
+        updatedByEmail: user.email,
+      },
+      idToken,
+    );
+    if (!initialWrite.ok) {
+      const authMissing =
+        initialWrite.error === "FIRESTORE_AUTH_MISSING" ||
+        initialWrite.error === "FIRESTORE_WRITE_401";
+      return Response.json(
+        {
+          code: initialWrite.error ?? "FIRESTORE_WRITE_FAILED",
+          error: authMissing
+            ? "เซสชันปัจจุบันยังไม่ได้เชื่อมกับฐานข้อมูล Cloud Firestore กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่อีกครั้งก่อนเพิ่มผู้ใช้ / Session needs to reconnect to Cloud Firestore — please sign out and sign in again, then retry."
+            : `ไม่สามารถบันทึกผู้ใช้ลงฐานข้อมูล Cloud Firestore ได้ (${initialWrite.error ?? "error"}) กรุณาลองใหม่อีกครั้ง / Could not persist user to Cloud Firestore (${initialWrite.error ?? "error"}).`,
+        },
+        { status: authMissing ? 401 : 503, headers: NO_STORE },
+      );
+    }
+  }
+
   const shouldSendInvite =
     isNew &&
     input.active &&
@@ -283,8 +331,6 @@ async function handlePOST(request: Request) {
         error?: string;
       }
     | undefined;
-
-  let nextInviteSentAt = existing?.inviteSentAt ?? "";
 
   if (shouldSendInvite) {
     const issued = createPasswordSetupToken({ email, role: typedRole, ttlHours: 24 });
@@ -312,6 +358,21 @@ async function handlePOST(request: Request) {
 
     if (emailResult.sent) {
       nextInviteSentAt = now;
+      if (firestoreConfigured) {
+        await upsertFirestoreUser(
+          {
+            email,
+            role: typedRole,
+            active: input.active,
+            authProviderUid: "",
+            legacyUserId: "",
+            inviteSentAt: nextInviteSentAt,
+            updatedAt: now,
+            updatedByEmail: user.email,
+          },
+          idToken,
+        );
+      }
     }
 
     invitePayload = {
@@ -378,20 +439,6 @@ async function handlePOST(request: Request) {
 
   await db.batch(batchOps);
 
-  const firestoreWrite = await upsertFirestoreUser(
-    {
-      email,
-      role: typedRole,
-      active: input.active,
-      authProviderUid: existing?.authProviderUid ?? "",
-      legacyUserId: existing?.legacyUserId ?? "",
-      inviteSentAt: nextInviteSentAt,
-      updatedAt: now,
-      updatedByEmail: user.email,
-    },
-    idToken,
-  );
-
   if (!input.active) {
     await revokeAllSessionsForEmail(email, "ACCOUNT_DISABLED");
   }
@@ -402,7 +449,7 @@ async function handlePOST(request: Request) {
       role: typedRole,
       active: input.active,
       inviteSentAt: nextInviteSentAt || null,
-      persistedToFirestore: firestoreWrite.ok,
+      persistedToFirestore: firestoreConfigured,
       ...(invitePayload ? { invite: invitePayload } : {}),
     },
     { headers: NO_STORE },

@@ -22,7 +22,7 @@ const bundled = await build({
       name: 'isolated-startup',
       setup(b) {
         b.onResolve(
-          { filter: /^(\.\/chatgpt-auth|\.\.\/lib\/authorization|\.\.\/lib\/auth-provider|\.\.\/db|\.\/workspace)$/ },
+          { filter: /^(\.\/chatgpt-auth|\.\.\/lib\/authorization|\.\.\/lib\/auth-provider|\.\.\/lib\/auth-session|\.\.\/db|\.\/workspace)$/ },
           (a) => ({ path: a.path, namespace: 'startup' }),
         );
         b.onLoad({ filter: /.*/, namespace: 'startup' }, (a) => ({
@@ -32,9 +32,11 @@ const bundled = await build({
               ? "export const accessRole=async()=>globalThis.startupQA.role;"
               : a.path.includes('auth-provider')
                 ? "export const isPasswordAuthConfigured=()=>Boolean(globalThis.startupQA.configured);"
-                : a.path === '../db'
-                  ? "export async function storageReady(){globalThis.startupQA.calls++;if(globalThis.startupQA.fail)throw Error('QA storage unavailable');return globalThis.startupQA.ready;}"
-                  : "import{jsx}from'react/jsx-runtime';export default function Workspace(){return jsx('div',{children:'QA WORKSPACE'});}",
+                : a.path.includes('auth-session')
+                  ? "export const getSessionFirebaseIdToken=async()=>undefined;"
+                  : a.path === '../db'
+                    ? "export async function storageReady(){globalThis.startupQA.calls++;if(globalThis.startupQA.fail)throw Error('QA storage unavailable');return globalThis.startupQA.ready;}"
+                    : "import{jsx}from'react/jsx-runtime';export default function Workspace(){return jsx('div',{children:'QA WORKSPACE'});}",
           loader: 'js',
           resolveDir: process.cwd(),
         }));

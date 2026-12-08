@@ -136,6 +136,11 @@ async function handlePOST(request: Request) {
     authUid: providerResult.uid,
     email: linked.email,
     displayName: linked.displayName,
+    firebaseIdToken: providerResult.idToken,
+    firebaseRefreshToken: providerResult.refreshToken,
+    firebaseIdTokenExpiresAt: providerResult.expiresInSec
+      ? Date.now() + providerResult.expiresInSec * 1000
+      : undefined,
   });
 
   await getDb().insert(auditLogs).values({

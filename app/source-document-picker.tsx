@@ -3,9 +3,12 @@ import {useEffect,useState} from 'react';
 import {readApiJson} from '../lib/api-read';
 export type SourceRow={id:string;documentNo:string;documentType:string;clientCompany:string;currency:string;totalMinor:number;status:string};
 export default function SourceDocumentPicker({type,lang,customer,value,currentLabel,disabled,onSelect}:{type:'QUOTATION'|'INVOICE';lang:'th'|'en';customer:string;value:string;currentLabel:string;disabled?:boolean;onSelect:(row:SourceRow|null)=>void}){
- const [query,setQuery]=useState(''),[offset,setOffset]=useState(0),[all,setAll]=useState(false),[rows,setRows]=useState<SourceRow[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);
- useEffect(()=>{setOffset(0);},[query,customer,all,type]);
- useEffect(()=>{let active=true;setLoading(true);setError('');const timer=setTimeout(()=>{
+ const [query,setQuery]=useState(''),[pageState,setPageState]=useState({scope:'',offset:0}),[all,setAll]=useState(false),[rows,setRows]=useState<SourceRow[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+ const scope=`${type}\0${customer}\0${all ? 1 : 0}\0${query}`;
+ const offset=pageState.scope===scope?pageState.offset:0;
+ const setOffset=(next:number)=>setPageState({scope,offset:next});
+ useEffect(()=>{let active=true;const timer=setTimeout(()=>{
+ setLoading(true);setError('');
  const params=new URLSearchParams({type,offset:String(offset),q:query});if(customer&&!all)params.set('customer',customer);
  void readApiJson<{documents:SourceRow[];error?:string}>('/api/documents?'+params).then(({response,data})=>{if(!active)return;if(!response.ok||!Array.isArray(data.documents))throw Error(data.error||'Cannot load source documents');setRows(data.documents.filter(row=>row.documentType===type&&row.status!=='CANCELLED'));}).catch(()=>{if(active){setRows([]);setError(lang==='th'?'โหลดเอกสารไม่สำเร็จ กรุณาลองใหม่':'Cannot load documents. Retry.');}}).finally(()=>{if(active)setLoading(false);});
  },250);return()=>{active=false;clearTimeout(timer);};},[query,offset,customer,all,type,retry,lang]);

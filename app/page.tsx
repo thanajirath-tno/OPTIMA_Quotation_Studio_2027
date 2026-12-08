@@ -4,6 +4,7 @@ import SiteGate from "./site-gate";
 import StudioLogin from "./studio-login";
 import { accessRole } from "../lib/authorization";
 import { isPasswordAuthConfigured } from "../lib/auth-provider";
+import { getSessionFirebaseIdToken } from "../lib/auth-session";
 import { storageReady } from "../db";
 import { withStartupDeadline } from "../lib/startup";
 
@@ -43,8 +44,9 @@ export default async function Home() {
   try {
     // Check the verified manifest only at startup. Full collection checks belong
     // to storage-status and each record read, not to the first visible page.
+    const firebaseIdToken = await getSessionFirebaseIdToken(auth.session);
     [ready, role] = await withStartupDeadline(
-      Promise.all([storageReady(), accessRole(user)]),
+      Promise.all([storageReady(), accessRole(user, firebaseIdToken)]),
     );
   } catch (error) {
     console.error("OPTIMA_STARTUP_UNAVAILABLE", error);

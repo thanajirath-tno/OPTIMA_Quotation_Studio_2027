@@ -12,6 +12,8 @@ export type ProviderSignInResult =
       emailVerified: boolean;
       displayName: string;
       idToken?: string;
+      refreshToken?: string;
+      expiresInSec?: number;
     }
   | {
       ok: false;
@@ -351,6 +353,8 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
       );
       const data = (await res.json().catch(() => ({}))) as {
         idToken?: string;
+        refreshToken?: string;
+        expiresIn?: string;
         displayName?: string;
         error?: { message?: string };
       };
@@ -370,6 +374,9 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
       if (!verified || verified.email !== normalizeEmailAddress(email)) {
         return { ok: false, code: "INVALID_CREDENTIALS" };
       }
+      const parsedExpires = Number.parseInt(data.expiresIn ?? "3600", 10);
+      const expiresInSec =
+        Number.isFinite(parsedExpires) && parsedExpires > 60 ? parsedExpires : 3600;
       return {
         ok: true,
         uid: verified.uid,
@@ -379,6 +386,11 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
           (typeof data.displayName === "string" && data.displayName.trim()) ||
           verified.displayName,
         idToken: data.idToken,
+        refreshToken:
+          typeof data.refreshToken === "string" && data.refreshToken.trim()
+            ? data.refreshToken.trim()
+            : undefined,
+        expiresInSec,
       };
     } catch {
       return { ok: false, code: "PROVIDER_UNAVAILABLE" };
@@ -692,6 +704,49 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
     }
   },
 };
+
+export async function refreshFirebaseIdToken(refreshToken: string): Promise<
+  | { ok: true; idToken: string; refreshToken: string; expiresInSec: number }
+  | { ok: false }
+> {
+  const cfg = getAuthProviderConfig();
+  if (!cfg.configured || !refreshToken.trim() || isUsingTestAuthProvider()) {
+    return { ok: false };
+  }
+  try {
+    const res = await fetch(
+      `https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(cfg.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken.trim(),
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      },
+    );
+    if (!res.ok) return { ok: false };
+    const data = (await res.json().catch(() => ({}))) as {
+      id_token?: string;
+      refresh_token?: string;
+      expires_in?: string;
+    };
+    if (!data.id_token) return { ok: false };
+    const parsedExpires = Number.parseInt(data.expires_in ?? "3600", 10);
+    const expiresInSec =
+      Number.isFinite(parsedExpires) && parsedExpires > 60 ? parsedExpires : 3600;
+    return {
+      ok: true,
+      idToken: data.id_token,
+      refreshToken: data.refresh_token || refreshToken.trim(),
+      expiresInSec,
+    };
+  } catch {
+    return { ok: false };
+  }
+}
 
 export function getAuthProvider(): AuthProviderAdapter {
   return testAdapter ?? googleIdentityPlatformAdapter;

@@ -1,5 +1,5 @@
 import type {Column,Table} from './schema';
-type Row=Record<string,any>;
+type Row=Record<string,unknown>;
 export type Predicate=((row:Row)=>boolean)&{lookup?:{key:string;value:unknown}};
 export const eq=(field:Column,value:unknown):Predicate=>Object.assign((row:Row)=>field.value(row)===value,{lookup:{key:field.key,value}});
 export const ne=(field:Column,value:unknown):Predicate=>row=>field.value(row)!==value;

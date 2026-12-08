@@ -1,7 +1,11 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { verifiedIapUser } from "../port/identity";
-import { readServerSessionFromCookie, SESSION_COOKIE_NAME } from "../lib/auth-session";
+import {
+  readServerSessionFromCookie,
+  SESSION_COOKIE_NAME,
+  type ServerSession,
+} from "../lib/auth-session";
 
 export type ChatGPTUser = {
   userId: string;
@@ -12,7 +16,12 @@ export type ChatGPTUser = {
 
 export type SessionAuthResult =
   | { status: "unauthenticated" }
-  | { status: "authenticated"; user: ChatGPTUser; authMethod: "session" | "iap" | "oai_header" }
+  | {
+      status: "authenticated";
+      user: ChatGPTUser;
+      authMethod: "session" | "iap" | "oai_header";
+      session?: ServerSession;
+    }
   | { status: "revoked_by_admin"; user: ChatGPTUser; authMethod: "session" };
 
 const USER_ID_HEADER = "oai-authenticated-user-id";
@@ -38,6 +47,7 @@ export async function getSessionAuthResult(): Promise<SessionAuthResult> {
         return {
           status: "authenticated",
           authMethod: "session",
+          session: s,
           user: {
             userId: s.userId,
             displayName: s.displayName,
