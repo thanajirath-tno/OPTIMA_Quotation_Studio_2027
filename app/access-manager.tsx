@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
-import { fetchWithAuth, readApiJson } from "../lib/api-read";
+import { fetchWithAuth, parseApiBody, readApiJson } from "../lib/api-read";
 import { getFirebaseAuthClient } from "../lib/firebase-client";
 import {
   deleteUserFromFirestoreClient,
@@ -454,7 +454,7 @@ export default function AccessManager({
         headers: { "Content-Type": "application/json", ...fbHeaders },
         body: JSON.stringify(payload),
       });
-      const data = (await r.json()) as {
+      const data = await parseApiBody<{
         code?: string;
         error?: string;
         inviteSentAt?: string | null;
@@ -475,7 +475,7 @@ export default function AccessManager({
             usedAt: string;
           };
         };
-      };
+      }>(r);
       if (!r.ok) {
         if (
           r.status === 401 &&

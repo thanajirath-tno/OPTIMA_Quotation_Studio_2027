@@ -31,7 +31,19 @@ export async function createBackupArchive({docs,revisions,logs,users,sequences,w
       structured+=bytes.length;
       if (structured>8*1024*1024) throw new Error("Structured backup data exceeds the shared 8 MB safe restore limit. A staged administrator recovery is required.");
       await add(name,bytes);
-      for (const row of rows) if ("payload" in row) { const key=JSON.parse(String(row.payload)).signatureKey; if(key) {if(!SIGNATURE.test(key)) throw new Error("Invalid stored signature reference");signatures.add(key);} }
+      for (const row of rows) {
+        if ("payload" in row) {
+          const key=JSON.parse(String(row.payload)).signatureKey;
+          if(key) {if(!SIGNATURE.test(key)) throw new Error("Invalid stored signature reference");signatures.add(key);}
+        }
+        if ("companySettings" in row && row.companySettings && typeof row.companySettings === "object") {
+          const companySig=(row.companySettings as {signatureKey?:unknown}).signatureKey;
+          if (typeof companySig === "string" && companySig) {
+            if (!SIGNATURE.test(companySig)) throw new Error("Invalid stored signature reference");
+            signatures.add(companySig);
+          }
+        }
+      }
     }
     for (const key of signatures) {
       const object=await env.BUCKET.get(`signatures/${key}`);

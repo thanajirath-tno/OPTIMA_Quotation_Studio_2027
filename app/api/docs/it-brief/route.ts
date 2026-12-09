@@ -1,3 +1,4 @@
+import { storageHandler } from "../../../../db";
 import { requireApiUser } from "../../../../lib/authorization";
 import { generateItBriefPdf } from "../../../../lib/it-brief-pdf";
 
@@ -5,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const FILENAME = "OPTIMA-Quotation-Studio-IT-Security-PDPA-Brief.pdf";
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const auth = await requireApiUser(request);
   if (!auth.ok) return auth.response;
 
@@ -20,3 +21,5 @@ export async function GET(request: Request) {
     },
   });
 }
+
+export const GET = storageHandler(handleGET);

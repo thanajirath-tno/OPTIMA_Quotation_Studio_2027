@@ -321,32 +321,41 @@ export function sessionCookieOptions(request: Request, maxAge: number) {
   };
 }
 
+function normalizeHostPort(host: string | undefined): string {
+  if (!host) return "";
+  const trimmed = host.trim().toLowerCase();
+  if (trimmed.endsWith(":443")) return trimmed.slice(0, -4);
+  if (trimmed.endsWith(":80")) return trimmed.slice(0, -3);
+  return trimmed;
+}
+
 export function isValidSameOriginRequest(request: Request): boolean {
   const originHeader = request.headers.get("origin");
   if (!originHeader) return true;
   let originHost = "";
   try {
-    originHost = new URL(originHeader).host.toLowerCase();
+    originHost = normalizeHostPort(new URL(originHeader).host);
   } catch {
     return false;
   }
-  const forwardedHost = request.headers
-    .get("x-forwarded-host")
-    ?.split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  const hostHeader = request.headers.get("host")?.trim().toLowerCase();
+  const forwardedHosts = (request.headers.get("x-forwarded-host") ?? "")
+    .split(",")
+    .map((entry) => normalizeHostPort(entry))
+    .filter(Boolean);
+  const hostHeader = normalizeHostPort(request.headers.get("host") ?? undefined);
   const publicOrigin = getAuthProviderConfig().publicOrigin;
   let publicHost = "";
   if (publicOrigin) {
     try {
-      publicHost = new URL(publicOrigin).host.toLowerCase();
+      publicHost = normalizeHostPort(new URL(publicOrigin).host);
     } catch {
       publicHost = "";
     }
   }
   return Boolean(
     originHost &&
-      (originHost === forwardedHost || originHost === hostHeader || (publicHost && originHost === publicHost)),
+      (forwardedHosts.includes(originHost) ||
+        originHost === hostHeader ||
+        (publicHost && originHost === publicHost)),
   );
 }

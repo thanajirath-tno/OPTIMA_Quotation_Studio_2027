@@ -5,7 +5,7 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Check, Cloud, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { getFirebaseAuthClient, testFirestoreConnection } from "../lib/firebase-client";
-import { draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
+import { deleteDraftFromFirestore, draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
 import { calculateLineGross, calculateLineAmount, reverseDiscountPercent, roundMoney, calculatePricing, isComplimentary, complimentaryLabel, type PricingSummary } from "../lib/pricing";
 import { composeDocumentNumber, documentNumberSuffix, documentPrefix, documentYearMonth, validDocumentNumber } from "../lib/document-number";
 import {CompactItem, EditorNavigation, FoldSection, type EditorStage} from "./workspace-ui";
@@ -24,7 +24,8 @@ import NumberInput from "./number-input";
 import SourceDocumentPicker from "./source-document-picker";
 import {paymentDocumentDates,secondaryDocumentDate,receiptPaymentError} from "../lib/payment-workflow";
 import {quotationPricePairs,type PricePair} from "../lib/quotation-price-display";
-import {fetchWithAuth,postApiJson,readApiJson} from "../lib/api-read";
+import {fetchWithAuth,parseApiBody,postApiJson,readApiJson} from "../lib/api-read";
+import {useAuthenticatedSignatureSrc} from "../lib/use-signature-src";
 import SignatureSizeControl from "./signature-size-control";
 import {signatureScale,signatureImageSize} from "../lib/signature-size";
 import { activateDraft, createDraftRegistry, findFamilyDraft, rememberDraft, type DraftRegistry } from "../lib/workspace-drafts";
@@ -129,6 +130,7 @@ function normalizeState(value: Partial<State>): State {
     relatedQuotationId: String(value.relatedQuotationId ?? ""),
     relatedQuotationNo: String(value.relatedQuotationNo ?? ""),
     projectCode:String(value.projectCode??""),clientPo:String(value.clientPo??""),clientBranch:String(value.clientBranch??""),
+    signatureKey: typeof value.signatureKey === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.signatureKey.trim()) ? value.signatureKey.trim().toLowerCase() : "",
     documentNo: value.id ? String(value.documentNo ?? "") : composeDocumentNumber(documentType, String(value.issueDate ?? base.issueDate), documentNumberSuffix(String(value.documentNo ?? ""), documentType, String(value.issueDate ?? base.issueDate)).replace(/\D/g, "")),
     items,
   };
@@ -201,7 +203,7 @@ function readDraft(key: string) {
   } catch { return ""; }
 }
 const subscribeDraft = (notify: () => void) => { window.addEventListener("storage", notify); return () => window.removeEventListener("storage", notify); };
-const draftSignature = (value: unknown) => typeof value === "string" && value.length <= 2100000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) ? value : "";
+const draftSignature = (value: unknown) => typeof value === "string" && value.length <= 2100000 && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) ? value.replace(/^data:image\/jpg;base64,/, "data:image/jpeg;base64,") : "";
 function restoreDraft(serialized: string): State {
   const base = fresh();
   if (!serialized) return base;
@@ -636,12 +638,13 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     const draftId = draftDocIdFor(state.documentType, state.id);
     const cacheKey = `${firestoreUid}:${draftId}`;
     if (hydratedRemoteDraftsRef.current.has(cacheKey)) return;
-    hydratedRemoteDraftsRef.current.add(cacheKey);
     let active = true;
     void loadDraftFromFirestore(firestoreUid, draftId)
       .then((loaded) => {
-        if (!active || !loaded.exists) return;
-        firestoreExistsRef.current[draftId] = true;
+        firestoreExistsRef.current[draftId] = loaded.exists;
+        if (!active) return;
+        hydratedRemoteDraftsRef.current.add(cacheKey);
+        if (!loaded.exists) return;
         if (loaded.fingerprint) firestoreFingerprintRef.current[draftId] = loaded.fingerprint;
         if (loaded.updatedAtMs) {
           setLastSavedAt(loaded.updatedAtMs);
@@ -857,15 +860,57 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   }
 
   function revealEditorField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) {
+    const foldToggles: HTMLButtonElement[] = [];
     let ancestor:HTMLElement|null=input.parentElement;
     while(ancestor&&ancestor!==editorRef.current){
       for(const stage of ["details","items","terms"] as const)if(ancestor.classList.contains("editor-stage-"+stage))setEditorStage(stage);
       if(ancestor.dataset.itemId)setExpandedItem(ancestor.dataset.itemId);
-      if(ancestor.classList.contains("fold-body")&&ancestor.hidden)(ancestor.previousElementSibling as HTMLButtonElement|null)?.click();
+      if(ancestor.classList.contains("fold-body")&&ancestor.hidden){
+        const toggle = ancestor.previousElementSibling as HTMLButtonElement | null;
+        if (toggle) {
+          toggle.click();
+          foldToggles.push(toggle);
+        }
+      }
       ancestor=ancestor.parentElement;
     }
     if(previewMode==='preview')setPreviewMode('split');
-    requestAnimationFrame(()=>{input.scrollIntoView?.({block:"center"});input.focus({preventScroll:true});input.reportValidity();});
+    requestAnimationFrame(()=>{
+      for (const toggle of foldToggles) {
+        const body = toggle.nextElementSibling as HTMLElement | null;
+        if (body?.hidden) toggle.click();
+      }
+      requestAnimationFrame(()=>{
+        input.scrollIntoView?.({block:"center"});
+        input.focus({preventScroll:true});
+        input.reportValidity();
+      });
+    });
+  }
+  function invalidFieldMessage(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
+    const th = state.lang === "th";
+    const fieldLabel = (
+      input.closest(".field")?.querySelector("span")?.textContent?.trim() ||
+      input.getAttribute("aria-label")?.trim() ||
+      ""
+    ).replace(/\s*\*\s*$/, "");
+    if (input instanceof HTMLInputElement && input.type === "email") {
+      return th
+        ? `รูปแบบอีเมลไม่ถูกต้อง (${fieldLabel || "อีเมล"}) กรุณาตรวจสอบก่อนบันทึก`
+        : `Invalid email format (${fieldLabel || "Email"}). Please check before saving.`;
+    }
+    if (input.validity?.valueMissing) {
+      if (!state.documentNo.trim() || !state.clientCompany.trim() || !state.issueDate) {
+        return t.required;
+      }
+      return th
+        ? `กรุณากรอกข้อมูลในช่อง ${fieldLabel || "ที่จำเป็น"}`
+        : `Please fill in ${fieldLabel || "the required field"}.`;
+    }
+    if (input.validationMessage) {
+      return fieldLabel ? `${fieldLabel}: ${input.validationMessage}` : input.validationMessage;
+    }
+    return t.required;
   }
   useEffect(()=>{
     if(!receiptSourceKey)return;
@@ -891,12 +936,24 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   async function saveDocument() {
     if (saveInFlight.current || saving || loading || duplicating || readingSignature || state.cancelled || state.historyVersion) return;
     const key = registry.current.activeKey;
+    const th = state.lang === "th";
     let attempt = saveAttempts.current.get(key);
     if (!attempt?.submitted) {
-      const invalid = Array.from(document.querySelectorAll<HTMLInputElement>(".editor input, .editor select, .editor textarea")).find(input => !input.checkValidity());
-      if (invalid) { revealEditorField(invalid); setStatus(t.required); return; }
-      if (!state.documentNo.trim() || !state.clientCompany.trim() || !state.issueDate) { setStatus(t.required); return; }
-      if (!validDocumentNumber(state.documentNo.trim(), state.documentType, state.issueDate) && !state.id) { setStatus(state.lang === "th" ? "กรอกตัวเลขท้ายเลขเอกสารให้ครบ" : "Enter the numeric document suffix."); return; }
+      const invalid = Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(".editor input, .editor select, .editor textarea")).find(input => !input.checkValidity());
+      if (invalid) { revealEditorField(invalid); setStatus(invalidFieldMessage(invalid)); return; }
+      if (!state.documentNo.trim() || !state.clientCompany.trim() || !state.issueDate) { setEditorStage("details"); setStatus(t.required); return; }
+      if (!validDocumentNumber(state.documentNo.trim(), state.documentType, state.issueDate) && !state.id) { setEditorStage("details"); setStatus(th ? "กรอกตัวเลขท้ายเลขเอกสารให้ครบ" : "Enter the numeric document suffix."); return; }
+      const secondaryDate = secondaryDocumentDate(state);
+      if (state.documentType !== "RECEIPT" && secondaryDate && secondaryDate < state.issueDate) {
+        setEditorStage("details");
+        setStatus(th ? "วันที่กำหนดต้องไม่ก่อนวันที่ออกเอกสาร / Secondary date precedes issue date." : "Secondary date precedes issue date.");
+        return;
+      }
+      if (state.documentStatus !== "DRAFT" && (summary.total <= 0 || !state.items.every(item => item.description.trim()))) {
+        setEditorStage("items");
+        setStatus(th ? "เอกสารที่ออกแล้วต้องมีรายการและยอดเงินมากกว่า 0 / Issued documents require descriptions and a positive total." : "Issued documents require descriptions and a positive total.");
+        return;
+      }
       if(state.documentType==="RECEIPT"&&state.documentStatus==="PAID"&&(!state.id||state.workflowVersion===1)){const error=receiptPaymentError(state);if(error){setEditorStage("details");setStatus(error);return;}}
       attempt = { requestId: newId(), original: state };
       saveAttempts.current.set(key, attempt);
@@ -904,14 +961,22 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     saveInFlight.current = true;
     setSaving(true);
     setStatus(t.saving);
-    const th = state.lang === "th";
     try {
       const original = attempt.original;
-      let next = attempt.submitted ?? { ...original, documentNo: original.documentNo.trim() };
+      let next = attempt.submitted ?? {
+        ...original,
+        documentNo: original.documentNo.trim(),
+        clientCompany: original.clientCompany.trim(),
+        issuerEmail: original.issuerEmail.trim(),
+        contactEmail: original.contactEmail.trim(),
+      };
       if (!attempt.submitted && next.signatureDataUrl) {
         const { response, data } = await postApiJson<{error?:string;key?:string}>("/api/signatures", {dataUrl:next.signatureDataUrl});
         if (!response.ok && response.status < 500 && ![408,429].includes(response.status)) {
           saveAttempts.current.delete(key);
+          if (response.status === 401) {
+            throw new Error(th ? "เซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please sign out and sign in again to save (your draft is preserved).");
+          }
           throw new Error(data.error ?? (th ? "อัปโหลดลายเซ็นไม่สำเร็จ" : "Signature upload failed."));
         }
         if (!response.ok || !data.key) throw new Error("Signature upload could not be confirmed.");
@@ -923,6 +988,9 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       const {response,data} = await postApiJson<{ error?: string; id: string; documentNo: string; documentStatus: DocumentStatus; relatedQuotationNo: string; revision: number; payload?: Partial<State>; warnings?: string[] }>("/api/documents", { requestId: attempt.requestId, id: next.id, revision: next.revision ?? 1, documentNo: next.documentNo, documentType: next.documentType, documentStatus: next.documentStatus, clientCompany: next.clientCompany, issueDate: next.issueDate, currency: next.currency, payload: next });
       if (!response.ok) {
         if (response.status < 500 && ![408,429].includes(response.status)) saveAttempts.current.delete(key);
+        if (response.status === 401) {
+          throw new Error(th ? "เซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please sign out and sign in again to save (your draft is preserved).");
+        }
         throw new Error(data.error ?? t.saveError);
       }
       if (!data.id || !data.documentNo || !Number.isSafeInteger(data.revision)) throw new Error(t.saveError);
@@ -937,6 +1005,17 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
         return { ...current, id: saved.id, revision: saved.revision, referenceSnapshots: saved.referenceSnapshots, calculationVersion: saved.calculationVersion, ...(sameSignature ? {signatureKey:saved.signatureKey,signatureDataUrl:""} : {}) };
       });
       saveAttempts.current.delete(key);
+      if (!original.id) {
+        const builderDraftId = draftDocIdFor(saved.documentType);
+        delete firestoreFingerprintRef.current[builderDraftId];
+        if (firestoreUid) {
+          hydratedRemoteDraftsRef.current.add(`${firestoreUid}:${builderDraftId}`);
+          if (firestoreExistsRef.current[builderDraftId]) {
+            firestoreExistsRef.current[builderDraftId] = false;
+            void deleteDraftFromFirestore(firestoreUid, builderDraftId).catch(() => {});
+          }
+        }
+      }
       setLastSavedAt(currentEpochMs());
       setAutoSaveStatus("saved");
       setPaymentRefresh(value=>value+1);
@@ -1018,7 +1097,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     setDeletingId(row.id);
     try {
       const response = await fetchWithAuth("/api/documents/" + encodeURIComponent(row.id), { method: "DELETE" });
-      const data = await response.json() as { error?: string };
+      const data = await parseApiBody<{ error?: string }>(response);
       if (!response.ok) throw new Error(data.error);
       setRows((current) => current.filter((item) => item.id !== row.id));
       for (const type of ["QUOTATION", "INVOICE", "RECEIPT"] as const) {
@@ -1031,6 +1110,13 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       setDraftRevision((current) => current + 1);
       setState((current) => current.id === row.id ? current.documentType === "QUOTATION" ? newDocument(current.lang) : { ...newDocument(current.lang), documentType: current.documentType, documentStatus: "DRAFT",workflowVersion:1,...paymentDocumentDates(current.documentType,dateInBangkok()),withholdingTaxRate:current.documentType==="RECEIPT"?0:3,showDiscount:false, items: [paymentItem(current.documentType, current.lang)], paymentTerms: "" } : current);
       setCancelTarget(null);
+      const cancelledType: DocumentType = row.documentType === "INVOICE" || row.documentType === "RECEIPT" ? row.documentType : "QUOTATION";
+      const cancelledDraftId = draftDocIdFor(cancelledType, row.id);
+      delete firestoreFingerprintRef.current[cancelledDraftId];
+      if (firestoreUid && firestoreExistsRef.current[cancelledDraftId]) {
+        firestoreExistsRef.current[cancelledDraftId] = false;
+        void deleteDraftFromFirestore(firestoreUid, cancelledDraftId).catch(() => {});
+      }
       setStatus(t.deleteSuccess);
       setPaymentRefresh(value=>value+1);
     } catch (error) {
@@ -1045,7 +1131,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     setDeletingId(row.id);
     try {
       const response = await fetchWithAuth("/api/documents/" + encodeURIComponent(row.id), { method: "PATCH" });
-      const data = await response.json() as { error?: string }; if (!response.ok) throw new Error(data.error);
+      const data = await parseApiBody<{ error?: string }>(response); if (!response.ok) throw new Error(data.error);
       setRows((current) => current.filter((item) => item.id !== row.id)); setStatus(t.restoreSuccess);
       setPaymentRefresh(value=>value+1);
     } catch (error) { setStatus(error instanceof Error ? error.message : t.loadError); }
@@ -1181,12 +1267,12 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     const file=event.target.files?.[0];event.target.value='';if(!file)return;
     const sequence=++signatureRequest.current,generation=documentRequest.current;
     setSignatureRead({generation,busy:false});
-    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1_572_864){setStatus(state.lang==='th'?'รองรับ PNG, JPG, WebP ขนาดไม่เกิน 1.5 MB':'Use PNG, JPG or WebP up to 1.5 MB.');return;}
+    if(!['image/png','image/jpeg','image/jpg','image/webp'].includes(file.type)||file.size>1_572_864){setStatus(state.lang==='th'?'รองรับ PNG, JPG, WebP ขนาดไม่เกิน 1.5 MB':'Use PNG, JPG or WebP up to 1.5 MB.');return;}
     setSignatureRead({generation,busy:true});
     const current=()=>sequence===signatureRequest.current&&generation===documentRequest.current;
     const failed=()=>{if(current()){setSignatureRead({generation,busy:false});setStatus(state.lang==='th'?'อ่านไฟล์ลายเซ็นไม่สำเร็จ กรุณาเลือกไฟล์ใหม่':'Unable to read the signature. Select the file again.');}};
     const reader=new FileReader();reader.onerror=failed;reader.onabort=failed;
-    reader.onload=()=>{if(!current())return;if(typeof reader.result!=='string'){failed();return;}setSignatureRead({generation,busy:false});setState(value=>({...value,signatureDataUrl:String(reader.result),signatureKey:''}));};
+    reader.onload=()=>{if(!current())return;if(typeof reader.result!=='string'){failed();return;}const normalizedUrl=String(reader.result).replace(/^data:image\/jpg;base64,/,'data:image/jpeg;base64,');setSignatureRead({generation,busy:false});setState(value=>({...value,signatureDataUrl:normalizedUrl,signatureKey:''}));};
     try{reader.readAsDataURL(file);}catch{failed();}
   }
   function removeSignature(){++signatureRequest.current;setSignatureRead({generation:documentRequest.current,busy:false});patch({signatureDataUrl:'',signatureKey:''});}
@@ -1253,6 +1339,15 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     activateDraft(registry.current, next, state.documentType === "QUOTATION" ? undefined : family);
     typeDrafts.current[state.documentType] = next;
     setState(next);setEditorStage("details");setExpandedItem(next.items[0]?.id??"");
+    const freshDraftId = draftDocIdFor(state.documentType);
+    delete firestoreFingerprintRef.current[freshDraftId];
+    if (firestoreUid) {
+      hydratedRemoteDraftsRef.current.add(`${firestoreUid}:${freshDraftId}`);
+      if (firestoreExistsRef.current[freshDraftId]) {
+        firestoreExistsRef.current[freshDraftId] = false;
+        void deleteDraftFromFirestore(firestoreUid, freshDraftId).catch(() => {});
+      }
+    }
     if (state.documentType === "QUOTATION") {
       const blank = blankPricingValues();
       setPricingValues(blank);
@@ -1292,14 +1387,42 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     if (saving || hasPendingDrafts() && !window.confirm(state.lang === "th" ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้" : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.")) {event.preventDefault();return;}
     // Only the calculator session is reset. Document and legacy recovery copies remain.
     leaving.current = true;
-    void firebaseSignOut(getFirebaseAuthClient()).catch(() => {});
     try {window.sessionStorage.removeItem(storageKey + ":pricing");} catch { /* Do not delete any document storage. */ }
     if (typeof window !== "undefined" && window.self !== window.top) {
       event.preventDefault();
-      window.location.assign(signOutPath);
+      void Promise.race([
+        firebaseSignOut(getFirebaseAuthClient()).catch(() => {}),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]).finally(() => {
+        window.location.assign(signOutPath);
+      });
+      return;
+    }
+    void firebaseSignOut(getFirebaseAuthClient()).catch(() => {});
+  }
+  async function downloadCsvExport(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    try {
+      const response = await fetchWithAuth("/api/export?format=csv", { cache: "no-store" });
+      if (!response.ok) {
+        const data = await parseApiBody<{ error?: string }>(response);
+        throw new Error(data.error || (state.lang === "th" ? "ส่งออกไฟล์ CSV ไม่สำเร็จ" : "Unable to export CSV"));
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `optima-documents-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : (state.lang === "th" ? "ส่งออกไฟล์ CSV ไม่สำเร็จ" : "Unable to export CSV"));
     }
   }
-  const sigSrc = state.signatureDataUrl || (state.signatureKey ? "/api/signatures/" + state.signatureKey : "");
+  const sigSrc = useAuthenticatedSignatureSrc(state.signatureKey, state.signatureDataUrl);
   return <div className={`app-shell lang-${state.lang}`}>
     <header className="workspace-ribbon" ref={menuRef}>
       <div className="app-ribbon-brand"><img src="/assets/quotation-studio/horizontal-white.webp" alt="OPTIMA Quotation Studio" width={1788} height={928}/></div>
@@ -1436,14 +1559,13 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
             {state.documentType==="RECEIPT"&&<p className="document-workflow-note">{state.lang==="th"?"บันทึก Draft ระหว่างเตรียมเอกสาร เลือก Paid เมื่อได้รับเงินจริงแล้ว ระบุวันที่ วิธีรับชำระ และเลขอ้างอิงสำหรับโอนเงิน เช็ค หรือบัตร":"Keep Draft while preparing. Select Paid only after receiving payment. Enter the payment date, method and a reference for bank transfer, cheque or card."}</p>}
 
           </div>
-          <FormSection stage="details" title={t.issuer}><FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} key={state.id||state.documentType} title={state.lang==='th'?'แก้ไขข้อมูลผู้ออกเอกสาร':'Edit document issuer'} summary={[state.issuerName,state.issuerPosition,state.issuerEmail].filter(Boolean).join(" · ")} defaultOpen={!state.issuerName}><div className="form-grid two"><Field label={state.lang === "th" ? "ชื่อ–นามสกุล" : "Full Name"}><input value={state.issuerName} onChange={(e) => patch({ issuerName: e.target.value })}/></Field><Field label={state.lang === "th" ? "ตำแหน่ง" : "Position"}><input value={state.issuerPosition} onChange={(e) => patch({ issuerPosition: e.target.value })}/></Field><Field label={state.lang === "th" ? "โทรศัพท์" : "Phone"}><input value={state.issuerPhone} onChange={(e) => patch({ issuerPhone: e.target.value })}/></Field><Field label={state.lang === "th" ? "อีเมล" : "Email"}><input type="email" value={state.issuerEmail} onChange={(e) => patch({ issuerEmail: e.target.value })}/></Field></div></FoldSection></FormSection>
+          <FormSection stage="details" title={t.issuer}><FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} key={state.id||state.documentType} title={state.lang==='th'?'แก้ไขข้อมูลผู้ออกเอกสาร':'Edit document issuer'} summary={[state.issuerName,state.issuerPosition,state.issuerEmail].filter(Boolean).join(" · ")} defaultOpen={!state.issuerName}><div className="form-grid two"><Field label={state.lang === "th" ? "ชื่อ–นามสกุล" : "Full Name"}><input value={state.issuerName} onChange={(e) => patch({ issuerName: e.target.value })}/></Field><Field label={state.lang === "th" ? "ตำแหน่ง" : "Position"}><input value={state.issuerPosition} onChange={(e) => patch({ issuerPosition: e.target.value })}/></Field><Field label={state.lang === "th" ? "โทรศัพท์" : "Phone"}><input value={state.issuerPhone} onChange={(e) => patch({ issuerPhone: e.target.value })}/></Field><Field label={state.lang === "th" ? "อีเมล" : "Email"}><input type="email" value={state.issuerEmail} onChange={(e) => patch({ issuerEmail: e.target.value })} onBlur={(e) => { const trimmed = e.target.value.trim(); if (trimmed !== state.issuerEmail) patch({ issuerEmail: trimmed }); }}/></Field></div></FoldSection></FormSection>
           <FormSection stage="details" title={t.client}>
             <DirectoryPicker lang={state.lang} disabled={saving||importingInvoice||Boolean(state.cancelled)||Boolean(state.historyVersion)} currency={state.currency} priceMode={state.priceMode} onCustomer={values=>{if(state.clientCompany&&!window.confirm(state.lang==='th'?'แทนข้อมูลลูกค้าและผู้ติดต่อในฉบับนี้ด้วยข้อมูลที่เลือกหรือไม่?':'Replace this document’s customer and contact fields with the selection?'))return;patch(values);}}/>
-<FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} key={state.id||state.documentType} title={state.lang==='th'?'ข้อมูลลูกค้าในเอกสาร':'Document customer details'} summary={[state.clientCompany,state.contactName,state.contactEmail].filter(Boolean).join(' · ')} defaultOpen={!state.clientCompany}><div className="form-grid two"><Field span label={state.lang === "th" ? "ชื่อบริษัท *" : "Company Name *"}><input required value={state.clientCompany} onChange={(e) => patch({ clientCompany: e.target.value })}/></Field><Field span label={state.lang === "th" ? "ที่อยู่บริษัท" : "Registered Address"}><textarea value={state.clientAddress} onChange={(e) => patch({ clientAddress: e.target.value })}/></Field><Field label={state.lang === "th" ? "เลขประจำตัวผู้เสียภาษี" : "Tax ID"}><input value={state.clientTaxId} onChange={(e) => patch({ clientTaxId: e.target.value })}/></Field><Field label={state.lang === "th" ? "ผู้ประสานงาน" : "Contact Person"}><input value={state.contactName} onChange={(e) => patch({ contactName: e.target.value })}/></Field><Field label={state.lang === "th" ? "โทรศัพท์" : "Phone"}><input value={state.contactPhone} onChange={(e) => patch({ contactPhone: e.target.value })}/></Field><Field label={state.lang === "th" ? "อีเมล" : "Email"}><input type="email" value={state.contactEmail} onChange={(e) => patch({ contactEmail: e.target.value })}/></Field></div></FoldSection></FormSection>
+<FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} key={state.id||state.documentType} title={state.lang==='th'?'ข้อมูลลูกค้าในเอกสาร':'Document customer details'} summary={[state.clientCompany,state.contactName,state.contactEmail].filter(Boolean).join(' · ')} defaultOpen={!state.clientCompany}><div className="form-grid two"><Field span label={state.lang === "th" ? "ชื่อบริษัท *" : "Company Name *"}><input required value={state.clientCompany} onChange={(e) => patch({ clientCompany: e.target.value })}/></Field><Field span label={state.lang === "th" ? "ที่อยู่บริษัท" : "Registered Address"}><textarea value={state.clientAddress} onChange={(e) => patch({ clientAddress: e.target.value })}/></Field><Field label={state.lang === "th" ? "เลขประจำตัวผู้เสียภาษี" : "Tax ID"}><input value={state.clientTaxId} onChange={(e) => patch({ clientTaxId: e.target.value })}/></Field><Field label={state.lang === "th" ? "ผู้ประสานงาน" : "Contact Person"}><input value={state.contactName} onChange={(e) => patch({ contactName: e.target.value })}/></Field><Field label={state.lang === "th" ? "โทรศัพท์" : "Phone"}><input value={state.contactPhone} onChange={(e) => patch({ contactPhone: e.target.value })}/></Field><Field label={state.lang === "th" ? "อีเมล" : "Email"}><input type="email" value={state.contactEmail} onChange={(e) => patch({ contactEmail: e.target.value })} onBlur={(e) => { const trimmed = e.target.value.trim(); if (trimmed !== state.contactEmail) patch({ contactEmail: trimmed }); }}/></Field></div></FoldSection></FormSection>
           {state.documentType === "QUOTATION" ? <>
           <FormSection stage="items" title={t.items} action={<button type="button" className="mini" disabled={state.items.length >= 500} onClick={() => addItem()}><Plus/>{t.addItem}</button>}>
             <DirectoryPicker lang={state.lang} disabled={saving||importingInvoice||Boolean(state.cancelled)||Boolean(state.historyVersion)} currency={state.currency} priceMode={state.priceMode} kind="service" onService={state.documentType==='QUOTATION'?item=>{if(state.items.length>=500){setStatus(state.lang==='th'?'เอกสารรองรับสูงสุด 500 รายการ':'A document supports up to 500 items.');return;}addItem(undefined,item);}:undefined}/>
-            {state.documentType!=="QUOTATION"&&<label className="discount-visibility"><span>{state.lang==="th"?"แสดงชื่อหลักสูตร / โปรแกรมในเอกสาร":"Show Course / Program in document"}</span><input type="checkbox" checked={Boolean(state.showProgramTitle)} onChange={e=>patch({showProgramTitle:e.target.checked})}/></label>}
             {<Field rich label={state.lang === "th" ? "ชื่อหลักสูตร / โปรแกรม" : "Course / Program Title"}><RichTextEditor key={state.id??state.documentType} lang={state.lang} label={state.lang==="th"?"ชื่อหลักสูตร / โปรแกรม":"Course / Program Title"} value={state.programTitle} doc={state.richText?.programTitle} maxLength={5000} onChange={(programTitle,doc)=>patch({programTitle,richText:{...state.richText,programTitle:doc}})}/></Field>}
             <div className="price-settings"><Field label={t.priceMode}><select value={state.priceMode} onChange={(e) => patch({ priceMode: e.target.value as State["priceMode"] })}><option value="EXCLUDE">{t.exclude}</option><option value="INCLUDE">{t.include}</option></select></Field><Field label="VAT (%)"><NumberInput min={0} max={100} value={state.vatRate} onValueChange={(value) => patch({ vatRate: value })}/></Field><Field label={t.docDiscount + " (" + state.currency + ")"}><NumberInput min={0} value={state.documentDiscount} onValueChange={(value) => patch({ documentDiscount: value })}/></Field><Field label={state.lang === "th" ? "สกุลเงิน" : "Currency"}><select value={state.currency} onChange={(e) => patch({ currency: e.target.value })}><option>THB</option><option>USD</option><option>SGD</option></select></Field></div>
 
@@ -1459,7 +1581,10 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           </> : <>
           <FormSection stage="items" title={t.items} action={<button type="button" className="button small" disabled={state.items.length >= 500} onClick={() => addItem()}><Plus/>{t.addItem}</button>}>
 
-            <p className="document-workflow-note">{state.lang === "th" ? (state.documentType === "INVOICE" ? "กรอกงวดและยอดที่เรียกเก็บจริง รายละเอียดเป็น Free Text ส่วนลดไม่บังคับ" : "กรอกมูลค่าบริการของงวดก่อน VAT หรือยอดรวม VAT หากเลือกโหมดรวม VAT แล้ว ระบบคำนวณเงินรับหลังหักภาษีแยกต่างหาก ไม่ใช้เงินรับสุทธิเป็นฐานของรายการ") : (state.documentType === "INVOICE" ? "Enter this installment and the amount being billed. Billing details are free text; discount is optional." : "Enter this payment’s service amount before VAT, or including VAT when Include VAT is selected. Cash after withholding is calculated separately; do not enter net cash as the service amount.")}</p><div className="price-settings"><Field label={t.priceMode}><select value={state.priceMode} onChange={(e) => patch({ priceMode: e.target.value as State["priceMode"] })}><option value="EXCLUDE">{t.exclude}</option><option value="INCLUDE">{t.include}</option></select></Field><Field label="VAT (%)"><NumberInput min={0} max={100} value={state.vatRate} onValueChange={(value) => patch({ vatRate: value })}/></Field><Field label={t.docDiscount + " (" + state.currency + ") " + (state.lang === "th" ? "(ไม่บังคับ)" : "(optional)")}><NumberInput min={0} value={state.documentDiscount} onValueChange={(value) => patch({ documentDiscount: value })}/></Field><Field label={state.lang === "th" ? "สกุลเงิน" : "Currency"}><select value={state.currency} onChange={(e) => patch({ currency: e.target.value })}><option>THB</option><option>USD</option><option>SGD</option></select></Field></div>
+            <p className="document-workflow-note">{state.lang === "th" ? (state.documentType === "INVOICE" ? "กรอกงวดและยอดที่เรียกเก็บจริง รายละเอียดเป็น Free Text ส่วนลดไม่บังคับ" : "กรอกมูลค่าบริการของงวดก่อน VAT หรือยอดรวม VAT หากเลือกโหมดรวม VAT แล้ว ระบบคำนวณเงินรับหลังหักภาษีแยกต่างหาก ไม่ใช้เงินรับสุทธิเป็นฐานของรายการ") : (state.documentType === "INVOICE" ? "Enter this installment and the amount being billed. Billing details are free text; discount is optional." : "Enter this payment’s service amount before VAT, or including VAT when Include VAT is selected. Cash after withholding is calculated separately; do not enter net cash as the service amount.")}</p>
+            <label className="discount-visibility"><span><strong>{state.lang==="th"?"แสดงชื่อหลักสูตร / โปรแกรมในเอกสาร":"Show Course / Program in document"}</strong></span><span className="toggle-control"><input type="checkbox" role="switch" checked={Boolean(state.showProgramTitle)} onChange={e=>patch({showProgramTitle:e.target.checked})} aria-label={state.lang==="th"?"แสดงชื่อหลักสูตร / โปรแกรมในเอกสาร":"Show Course / Program in document"}/><span className="toggle-track" aria-hidden="true"><span/></span></span></label>
+            {(state.showProgramTitle || Boolean(state.programTitle.trim())) && <Field rich label={state.lang === "th" ? "ชื่อหลักสูตร / โปรแกรม" : "Course / Program Title"}><RichTextEditor key={state.id??state.documentType} lang={state.lang} label={state.lang==="th"?"ชื่อหลักสูตร / โปรแกรม":"Course / Program Title"} value={state.programTitle} doc={state.richText?.programTitle} maxLength={5000} onChange={(programTitle,doc)=>patch({programTitle,richText:{...state.richText,programTitle:doc}})}/></Field>}
+            <div className="price-settings"><Field label={t.priceMode}><select value={state.priceMode} onChange={(e) => patch({ priceMode: e.target.value as State["priceMode"] })}><option value="EXCLUDE">{t.exclude}</option><option value="INCLUDE">{t.include}</option></select></Field><Field label="VAT (%)"><NumberInput min={0} max={100} value={state.vatRate} onValueChange={(value) => patch({ vatRate: value })}/></Field><Field label={t.docDiscount + " (" + state.currency + ") " + (state.lang === "th" ? "(ไม่บังคับ)" : "(optional)")}><NumberInput min={0} value={state.documentDiscount} onValueChange={(value) => patch({ documentDiscount: value })}/></Field><Field label={state.lang === "th" ? "สกุลเงิน" : "Currency"}><select value={state.currency} onChange={(e) => patch({ currency: e.target.value })}><option>THB</option><option>USD</option><option>SGD</option></select></Field></div>
             {<label className="discount-visibility"><span><strong>{state.lang === "th" ? "ภาษีหัก ณ ที่จ่าย 3%" : "Withholding tax 3%"}</strong><small>{state.lang === "th" ? "คำนวณจากค่าบริการหลังส่วนลดก่อน VAT และหักจากยอดชำระ ตรวจสอบประเภทบริการ ผู้จ่าย และเงื่อนไขการจ่ายก่อนออกเอกสาร" : "Calculated on the discounted service amount before VAT and deducted from the payment due. Check the payer, service type and payment terms before issuing."}</small></span><span className="toggle-control"><input type="checkbox" role="switch" checked={state.withholdingTaxRate === 3} onChange={(e) => patch({ withholdingTaxRate: e.target.checked ? 3 : 0 })} aria-label={state.lang === "th" ? "ใช้ภาษีหัก ณ ที่จ่าย 3%" : "Apply 3% withholding tax"}/><span className="toggle-track" aria-hidden="true"><span/></span></span></label>}
             <FoldSection readOnly={Boolean(state.cancelled||state.historyVersion)} title={state.lang==='th'?'รูปแบบตารางในเอกสาร':'Document table display'} summary={state.discountPresentation==='PRICES'?(state.lang==='th'?'ราคาเต็มและราคาหลังส่วนลด':'Full and discounted prices'):state.showDiscount?(state.lang==='th'?'แสดงคอลัมน์ส่วนลด':'Discount column shown'):(state.lang==='th'?'ซ่อนคอลัมน์ส่วนลด':'Discount column hidden')}>
             <Field label={state.lang==="th"?"รูปแบบส่วนลด":"Discount presentation"}><select value={state.discountPresentation??"PERCENT"} onChange={e=>patch({discountPresentation:e.target.value as State["discountPresentation"]})}><option value="PERCENT">{state.lang==="th"?"อัตราส่วนลด (%)":"Discount percentage (%)"}</option><option value="PRICES">{state.lang==="th"?"ราคาเต็มและราคาสุทธิ แยกบรรทัด":"Full and discounted prices (separate lines)"}</option></select></Field>
@@ -1500,7 +1625,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       </div></>}
 
       {view === "documents" && <section className="library-view documents-view">
-        <div className="library-toolbar documents-toolbar"><div className="searchbox"><Search aria-hidden="true"/><input aria-label={t.search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search}/></div><div className="library-tools"><button className={`button ${!archived ? "primary" : ""}`} onClick={() => { if(!archived)loadDocuments(query,false);else setArchived(false); }}>{t.activeDocs}</button><button className={`button ${archived ? "primary" : ""}`} onClick={() => { if(archived)loadDocuments(query,true);else setArchived(true); }}><Archive/>{t.archive}</button><details className="library-more"><summary className="button">{state.lang==='th'?'เครื่องมือ':'Tools'}</summary><div><a className="button" href="/api/export?format=csv"><Download/>{t.exportCsv}</a><BackupDownload lang={state.lang}/><a className="button" href="/docs/ACCOUNTING_APPROVAL_CHECKLIST.md" target="_blank" rel="noreferrer">Accounting</a></div></details><button className="button primary" onClick={startNewDocument}>{t.newDoc}</button></div></div>
+        <div className="library-toolbar documents-toolbar"><div className="searchbox"><Search aria-hidden="true"/><input aria-label={t.search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search}/></div><div className="library-tools"><button className={`button ${!archived ? "primary" : ""}`} onClick={() => { if(!archived)loadDocuments(query,false);else setArchived(false); }}>{t.activeDocs}</button><button className={`button ${archived ? "primary" : ""}`} onClick={() => { if(archived)loadDocuments(query,true);else setArchived(true); }}><Archive/>{t.archive}</button><details className="library-more"><summary className="button">{state.lang==='th'?'เครื่องมือ':'Tools'}</summary><div><a className="button" href="/api/export?format=csv" onClick={downloadCsvExport}><Download/>{t.exportCsv}</a><BackupDownload lang={state.lang}/><a className="button" href="/docs/ACCOUNTING_APPROVAL_CHECKLIST.md" target="_blank" rel="noreferrer">Accounting</a></div></details><button className="button primary" onClick={startNewDocument}>{t.newDoc}</button></div></div>
         <div className="library-toolbar documents-pagination" role="group" aria-label={state.lang==='th'?'หน้ารายการเอกสาร':'Document pagination'}><button className="button" disabled={loading || listOffset === 0} onClick={() => loadDocuments(query, archived, Math.max(0, listOffset - 100))}>{state.lang==='th'?'ก่อนหน้า':'Previous'}</button><span aria-label={state.lang==='th'?'ช่วงรายการเอกสาร':'Document result range'}>{rows.length?`${listOffset+1}–${listOffset+rows.length}`:'0'}</span><button className="button" disabled={loading || rows.length < 100} onClick={() => loadDocuments(query, archived, listOffset + 100)}>{state.lang==='th'?'ถัดไป':'Next'}</button></div>
         <div className="filter-toggle"><button type="button" className="button" aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>{state.lang==='th'?'ตัวกรอง':'Filters'}{documentFilterQuery?` (${Object.values(documentFilters).filter(Boolean).length})`:""}</button>{documentFilterQuery&&<span>{Object.entries(documentFilters).filter(([,v])=>v).map(([,v])=>v).join(" · ")}</span>}</div><div className="document-filters form-grid" hidden={!filtersOpen}><Field label={state.lang==='th'?'ประเภทเอกสาร':'Document type filter'}><select value={documentFilters.type} onChange={e=>setDocumentFilters(f=>({...f,type:e.target.value}))}><option value="">{state.lang==='th'?'ทุกประเภท':'All types'}</option>{['QUOTATION','INVOICE','RECEIPT'].map(v=><option key={v}>{v}</option>)}</select></Field><Field label={state.lang==='th'?'สถานะ':'Status filter'}><select value={documentFilters.status} onChange={e=>setDocumentFilters(f=>({...f,status:e.target.value}))}><option value="">{state.lang==='th'?'ทุกสถานะ':'All statuses'}</option>{['DRAFT','ISSUED','PAID'].map(v=><option key={v}>{v}</option>)}</select></Field><Field label={state.lang==='th'?'สกุลเงิน':'Currency filter'}><select value={documentFilters.currency} onChange={e=>setDocumentFilters(f=>({...f,currency:e.target.value}))}><option value="">{state.lang==='th'?'ทุกสกุลเงิน':'All currencies'}</option>{['THB','USD','SGD'].map(v=><option key={v}>{v}</option>)}</select></Field><Field label={state.lang==='th'?'ผู้สร้าง / ผู้ออกเอกสาร':'Creator / issuer filter'}><input value={documentFilters.owner} onChange={e=>setDocumentFilters(f=>({...f,owner:e.target.value}))}/></Field><Field label={state.lang==='th'?'ออกตั้งแต่วันที่':'Issued from'}><input type="date" value={documentFilters.from} onChange={e=>setDocumentFilters(f=>({...f,from:e.target.value}))}/></Field><Field label={state.lang==='th'?'ออกถึงวันที่':'Issued through'}><input type="date" value={documentFilters.to} onChange={e=>setDocumentFilters(f=>({...f,to:e.target.value}))}/></Field><button type="button" className="button" onClick={()=>{setQuery('');setDocumentFilters({type:'',status:'',currency:'',owner:'',from:'',to:''});}}>{state.lang==='th'?'ล้างตัวกรอง':'Clear filters'}</button></div>
         {loading ? <div className="empty">Loading…</div> : rows.length ? <div className="document-grid document-list">{rows.map((row) => <article key={row.id} className="document-card"><div><span className={row.documentType === "INVOICE" ? "tag invoice" : row.documentType === "RECEIPT" ? "tag receipt" : "tag"}>{row.documentType}</span><span className={`tag status-${row.status.toLowerCase()}`}>{row.status === "SAVED" ? "DRAFT" : row.status}</span><h3>{row.documentNo}</h3><p>{row.clientCompany}</p></div><dl><div><dt>{state.lang === "th" ? "วันที่" : "Date"}</dt><dd>{dateText(row.issueDate, state.lang)}</dd></div><div><dt>{t.total}</dt><dd>{money(row.totalMinor / 100, state.lang)} {row.currency}</dd></div><div><dt>{state.lang === "th" ? "แก้ไขล่าสุดโดย" : "Last updated by"}</dt><dd>{row.updatedByEmail}</dd></div></dl><div className="document-actions"><button className="button" onClick={() => openDocument(row.id)}>{t.open}</button>{!archived && <button type="button" className="button duplicate-action" aria-label={duplicateLabel} title={duplicateLabel} disabled={duplicateDisabled} onClick={() => void duplicateDocument(row.id)}><Copy aria-hidden="true"/><span>{duplicateShortLabel}</span></button>}{archived ? <button className="button" disabled={Boolean(deletingId)} onClick={() => restoreDocument(row)}><RotateCcw/>{deletingId === row.id ? t.deleting : t.restore}</button> : <button type="button" className="button danger" aria-haspopup="dialog" disabled={Boolean(deletingId)} onClick={() => { setCancelError(""); setCancelTarget(row); }}><Archive aria-hidden="true"/>{deletingId === row.id ? t.deleting : t.delete}</button>}</div></article>)}</div> : <div className="empty">{query.trim()||documentFilterQuery?(state.lang==='th'?'ไม่พบเอกสารตามตัวกรองที่เลือก':'No documents match these filters.'):t.noDocs}</div>}

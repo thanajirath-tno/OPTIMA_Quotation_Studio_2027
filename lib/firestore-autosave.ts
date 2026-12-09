@@ -275,7 +275,7 @@ export function sanitizeDraftForFirestore(input: AutoSaveDraftInput): SanitizedW
     clientSignatoryName: clampString(input.clientSignatoryName, 200),
     clientSignatoryPosition: clampString(input.clientSignatoryPosition, 200),
     signatureKey: sanitizeSignatureKey(input.signatureKey),
-    signatureScale: clampNumber(input.signatureScale, 50, 200, 100),
+    signatureScale: clampNumber(input.signatureScale, 50, 300, 100),
     showDiscount: Boolean(input.showDiscount),
     discountPresentation,
     hiddenDiscountAmount,
@@ -410,6 +410,27 @@ export async function saveDraftToFirestore(
     });
     return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
   } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (!existsOnServer && code === "permission-denied") {
+      try {
+        await updateDoc(ref, {
+          ...sanitized,
+          updatedAt: serverTimestamp(),
+        });
+        return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
+      } catch (updateError) {
+        const updateCode =
+          typeof updateError === "object" && updateError !== null && "code" in updateError
+            ? String((updateError as { code?: unknown }).code)
+            : "";
+        if (updateCode !== "not-found") {
+          handleFirestoreError(updateError, OperationType.UPDATE, path);
+        }
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -421,6 +442,11 @@ export async function deleteDraftFromFirestore(uid: string, draftId: string): Pr
     const db = getFirestoreClient();
     await deleteDoc(doc(db, "users", uid, "autosaves", draftId));
   } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "not-found") return;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

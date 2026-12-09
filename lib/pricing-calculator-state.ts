@@ -127,16 +127,26 @@ export function pricingDraftFromValues(values: PricingValues, lang: "th" | "en")
   const prepNet = calculateLineAmount(rows[0], values.calculationVersion);
   const deliveryNet = calculateLineAmount(rows[1], values.calculationVersion);
   const materialsNet = calculateLineAmount(rows[2], values.calculationVersion);
+  const discountFields = (rawDiscount: unknown, row: PricingItem) => {
+    const d = percent(rawDiscount);
+    if (row.discountPrecision === 6) {
+      return { discount: d, discountPrecision: 6 as const, ...(row.netUnitPrice === undefined ? {} : { netUnitPrice: row.netUnitPrice }) };
+    }
+    if (roundMoney(d) !== d) {
+      return { discount: Number(d.toFixed(6)), discountPrecision: 6 as const };
+    }
+    return { discount: d };
+  };
   return {
     clientCompany: values.client,
     currency: values.currency || "THB",
-    vatRate: percent(values.vatRate),
+    vatRate: roundMoney(percent(values.vatRate)),
     priceMode: values.priceMode,
-    documentDiscount: pricingDocumentDiscount(values,prepNet+deliveryNet+materialsNet),
+    documentDiscount: roundMoney(pricingDocumentDiscount(values,prepNet+deliveryNet+materialsNet)),
     items: [
-      { category: lang === "th" ? "ออกแบบหลักสูตร" : "Design", description: "Preparation / Customization", details: "Course design & project preparation", qty: amount(values.prepUnits), unit: lang === "th" ? "โครงการ" : "Project", unitPrice: amount(values.prepRate), discount: percent(values.prepDiscount), ...(rows[0].discountPrecision===6?{discountPrecision:6 as const,netUnitPrice:rows[0].netUnitPrice}:{}) },
-      { category: lang === "th" ? "อบรม" : "Training", description: "Training Delivery", details: "Standard delivery rate / training day", qty: amount(values.days), unit: lang === "th" ? "วัน" : "Day", unitPrice: amount(values.deliveryRate), discount: percent(values.deliveryDiscount), ...(rows[1].discountPrecision===6?{discountPrecision:6 as const,netUnitPrice:rows[1].netUnitPrice}:{}) },
-      { category: lang === "th" ? "เอกสารประกอบ" : "Materials", description: "Materials", details: "Training materials / participant", qty: amount(values.participants), unit: lang === "th" ? "คน" : "Participant", unitPrice: amount(values.materialRate), discount: percent(values.materialDiscount), ...(rows[2].discountPrecision===6?{discountPrecision:6 as const,netUnitPrice:rows[2].netUnitPrice}:{}) },
+      { category: lang === "th" ? "ออกแบบหลักสูตร" : "Design", description: "Preparation / Customization", details: "Course design & project preparation", qty: amount(values.prepUnits), unit: lang === "th" ? "โครงการ" : "Project", unitPrice: amount(values.prepRate), ...discountFields(values.prepDiscount, rows[0]) },
+      { category: lang === "th" ? "อบรม" : "Training", description: "Training Delivery", details: "Standard delivery rate / training day", qty: amount(values.days), unit: lang === "th" ? "วัน" : "Day", unitPrice: amount(values.deliveryRate), ...discountFields(values.deliveryDiscount, rows[1]) },
+      { category: lang === "th" ? "เอกสารประกอบ" : "Materials", description: "Materials", details: "Training materials / participant", qty: amount(values.participants), unit: lang === "th" ? "คน" : "Participant", unitPrice: amount(values.materialRate), ...discountFields(values.materialDiscount, rows[2]) },
     ],
   };
 }

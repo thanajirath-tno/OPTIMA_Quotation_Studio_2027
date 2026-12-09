@@ -211,7 +211,7 @@
         },
         "signatureScale": {
           "type": "number",
-          "description": "Signature display scale percentage (50 to 200)."
+          "description": "Signature display scale percentage (50 to 300)."
         },
         "showDiscount": {
           "type": "boolean",

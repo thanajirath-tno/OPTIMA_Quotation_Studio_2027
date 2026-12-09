@@ -4,7 +4,8 @@ import IssuerProfileForm from './issuer-profile';
 import BusinessDirectoryPanel from './business-directory';
 import StorageStatus from './storage-status';
 import AccessManager from './access-manager';
-import {fetchWithAuth} from '../lib/api-read';
+import {fetchWithAuth,parseApiBody} from '../lib/api-read';
+import {useAuthenticatedSignatureSrc} from '../lib/use-signature-src';
 import type {IssuerProfile} from '../lib/issuer-profile';
 import {companyTextFields,type CompanySettings,type DocumentDefaults,validCompanySettings,validDocumentDefaults} from '../lib/settings';
 export default function SettingsPanel({lang,email,role,isSuperAdmin,profile,defaults,company,ready,error,onRetry,onProfile,onDefaults,onCompany,onDirty}:{lang:'th'|'en';email:string;role:'ADMIN'|'USER';isSuperAdmin?:boolean;profile:IssuerProfile|null;defaults:DocumentDefaults;company:CompanySettings;ready:boolean;error:string;onRetry:()=>void;onProfile:(p:IssuerProfile)=>void;onDefaults:(p:DocumentDefaults)=>void;onCompany:(p:CompanySettings)=>void;onDirty:(dirty:boolean)=>void}){
@@ -18,12 +19,12 @@ export default function SettingsPanel({lang,email,role,isSuperAdmin,profile,defa
  useEffect(()=>{if(!edited.current.personal)setPersonal(defaults);},[defaults]);useEffect(()=>{if(!edited.current.company){setOrganization(company);setPendingSignatureDataUrl('');}},[company]);
  function handleSignatureFile(event:ChangeEvent<HTMLInputElement>){
   const file=event.target.files?.[0];event.target.value='';if(!file)return;
-  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1_572_864){setMessageKind('company');setMessage(th?'รองรับ PNG, JPG, WebP ขนาดไม่เกิน 1.5 MB':'Use PNG, JPG or WebP up to 1.5 MB.');return;}
+  if(!['image/png','image/jpeg','image/jpg','image/webp'].includes(file.type)||file.size>1_572_864){setMessageKind('company');setMessage(th?'รองรับ PNG, JPG, WebP ขนาดไม่เกิน 1.5 MB':'Use PNG, JPG or WebP up to 1.5 MB.');return;}
   setReadingSignature(true);setMessage('');
   const reader=new FileReader();
   const failed=()=>{setReadingSignature(false);setMessageKind('company');setMessage(th?'อ่านไฟล์ลายเซ็นไม่สำเร็จ กรุณาเลือกไฟล์ใหม่':'Unable to read the signature. Select the file again.');};
   reader.onerror=failed;reader.onabort=failed;
-  reader.onload=()=>{setReadingSignature(false);if(typeof reader.result!=='string'){failed();return;}edited.current.company=true;setPendingSignatureDataUrl(reader.result);};
+  reader.onload=()=>{setReadingSignature(false);if(typeof reader.result!=='string'){failed();return;}edited.current.company=true;setPendingSignatureDataUrl(reader.result.replace(/^data:image\/jpg;base64,/i,'data:image/jpeg;base64,'));};
   try{reader.readAsDataURL(file);}catch{failed();}
  }
  function removeCompanySignature(){edited.current.company=true;setPendingSignatureDataUrl('');setOrganization(p=>({...p,signatureKey:''}));setMessage('');}
@@ -35,7 +36,7 @@ export default function SettingsPanel({lang,email,role,isSuperAdmin,profile,defa
     let nextCompany:CompanySettings={...organization};
     if(pendingSignatureDataUrl){
      const upload=await fetchWithAuth('/api/signatures',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataUrl:pendingSignatureDataUrl})});
-     const uploaded=await upload.json() as {key?:string;error?:string};
+     const uploaded=await parseApiBody<{key?:string;error?:string}>(upload);
      if(!upload.ok||!uploaded.key)throw Error(uploaded.error||(th?'อัปโหลดลายเซ็นไม่สำเร็จ':'Signature upload failed.'));
      nextCompany={...nextCompany,signatureKey:uploaded.key};
     }
@@ -43,14 +44,14 @@ export default function SettingsPanel({lang,email,role,isSuperAdmin,profile,defa
     value=nextCompany;
    }
    const r=await fetchWithAuth('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,value})});
-   const data=await r.json() as {value:DocumentDefaults & CompanySettings;error?:string};
+   const data=await parseApiBody<{value:DocumentDefaults & CompanySettings;error?:string}>(r);
    if(!r.ok||!(kind==='personal'?validDocumentDefaults(data.value):validCompanySettings(data.value)))throw Error(data.error||'Unable to save settings');
    edited.current[kind]=false;
    if(kind==='personal')onDefaults(data.value);else{setPendingSignatureDataUrl('');setOrganization(data.value);onCompany(data.value);}
    setMessage(th?'บันทึกแล้ว ใช้กับเอกสารใหม่เท่านั้น':'Saved. Applies to new documents only.');
   }catch(e){setMessage(e instanceof Error?e.message:'Unable to save settings');}finally{setBusy('');}
  }
- const companySigSrc=pendingSignatureDataUrl||(organization.signatureKey?'/api/signatures/'+organization.signatureKey:'');
+ const companySigSrc=useAuthenticatedSignatureSrc(organization.signatureKey,pendingSignatureDataUrl);
  const titles=th?['โพรไฟล์ผู้ออกเอกสาร','ค่าเริ่มต้นเอกสาร','ข้อมูลบริษัทและผู้ลงนาม','ผู้ใช้และสิทธิ์การใช้งาน','สำรองและกู้คืนข้อมูล']:['Issuer profile','Document defaults','Company and signatory','Users and access','Backup and restore'];
  const navItems=[
   {key:'0',title:titles[0]},

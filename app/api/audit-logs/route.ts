@@ -20,13 +20,14 @@ async function handleGET(request: Request) {
     );
   }
   try {
+    const offset = Math.min(10_000_000, Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get("offset")) || 0)));
     const rows = await getDb()
       .select()
       .from(auditLogs)
       .where(predicate)
       .orderBy(desc(auditLogs.createdAt))
       .limit(100)
-      .offset(Math.max(0, Number(new URL(request.url).searchParams.get("offset")) || 0));
+      .offset(offset);
     return Response.json({ logs: rows }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("audit api", error);

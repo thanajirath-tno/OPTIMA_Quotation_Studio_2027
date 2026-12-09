@@ -115,6 +115,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
 
 export async function getClientFirebaseAuthHeaders(
   expectedEmail?: string,
+  forceRefresh = false,
 ): Promise<Record<string, string>> {
   if (typeof window === "undefined" || window.location.hostname === "qa.invalid") {
     return {};
@@ -124,7 +125,7 @@ export async function getClientFirebaseAuthHeaders(
     if (!auth.currentUser && typeof auth.authStateReady === "function") {
       await Promise.race([
         auth.authStateReady(),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
       ]);
     }
     const current = auth.currentUser;
@@ -134,7 +135,7 @@ export async function getClientFirebaseAuthHeaders(
     if (expected && fbEmail && fbEmail !== expected) {
       return {};
     }
-    const token = await current.getIdToken();
+    const token = await current.getIdToken(forceRefresh);
     return token ? { "X-Firebase-Id-Token": token } : {};
   } catch {
     return {};

@@ -43,7 +43,7 @@ async function handleGET(request: Request) {
     validateBackupRows(docs,revisions,logs);
     const bytes=await createBackupArchive({docs,revisions,logs,users,sequences,withholding});
     return new Response(bytes,{headers:{"Content-Type":"application/zip","Content-Disposition":`attachment; filename="optima-complete-backup-${new Date().toISOString().slice(0,10)}.zip"`,"Cache-Control":"no-store"}});
-  } catch(error) {return Response.json({error:error instanceof Error?error.message:"Unable to export backup"},{status:error instanceof Error&&error.message.startsWith("Queued activity")?409:413,headers:{"Cache-Control":"no-store"}});}
+  } catch(error) {const message=error instanceof Error?error.message:"Unable to export backup";const status=message.startsWith("Queued activity")?409:/limit|exceeds|too large/i.test(message)?413:500;return Response.json({error:message},{status,headers:{"Cache-Control":"no-store"}});}
 }
 async function handlePOST(request: Request) {
   const auth = await requireApiUser(request);

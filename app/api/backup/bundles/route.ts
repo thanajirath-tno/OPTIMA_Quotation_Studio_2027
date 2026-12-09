@@ -54,7 +54,7 @@ async function handlePOST(request:Request) {
     const bytes=new TextEncoder().encode(JSON.stringify(plan));if(bytes.length>MAX_PLAN_BYTES)throw new Error("Snapshot metadata exceeds the safe limit; use provider recovery");
     await env.BUCKET.put(key(plan.id),bytes,{httpMetadata:{contentType:"application/json"}});
     return Response.json({id:plan.id,partCount:parts.length,recordCount,userCount:plan.userCount,adminCount:plan.adminCount,capturedAt:plan.capturedAt,expiresAt:plan.expiresAt},{headers:{"Cache-Control":"no-store"}});
-  }catch(error){return Response.json({error:error instanceof Error?error.message:"Unable to capture backup snapshot"},{status:400});}
+  }catch(error){const message=error instanceof Error?error.message:"Unable to capture backup snapshot";const status=message.includes("Queued activity")?409:/limit|exceeds|budget/i.test(message)?413:400;return Response.json({error:message},{status,headers:{"Cache-Control":"no-store"}});}
 }
 async function handleGET(request:Request) {
   const auth=await requireApiUser(request);if(!auth.ok)return auth.response;const user=auth.user;

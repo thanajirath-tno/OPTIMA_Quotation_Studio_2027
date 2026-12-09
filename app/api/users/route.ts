@@ -480,19 +480,22 @@ async function handleDELETE(request: Request) {
 
   let rawEmail = new URL(request.url).searchParams.get("email") ?? "";
   let clientDeleted = false;
-  if (!rawEmail) {
+  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+  if (!rawEmail || contentType.includes("application/json")) {
     try {
       const input = await readJsonObject(request, 8192);
-      if (typeof input.email === "string") rawEmail = input.email;
+      if (!rawEmail && typeof input.email === "string") rawEmail = input.email;
       clientDeleted = input.clientDeletedFromFirestore === true;
     } catch (error) {
-      return (
-        requestInputResponse(error) ??
-        Response.json(
-          { error: "Invalid delete user request" },
-          { status: 400, headers: NO_STORE },
-        )
-      );
+      if (!rawEmail) {
+        return (
+          requestInputResponse(error) ??
+          Response.json(
+            { error: "Invalid delete user request" },
+            { status: 400, headers: NO_STORE },
+          )
+        );
+      }
     }
   }
 

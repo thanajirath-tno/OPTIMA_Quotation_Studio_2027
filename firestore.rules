@@ -205,7 +205,7 @@ service cloud.firestore {
         && isBoundedString(data.clientSignatoryName, 200)
         && isBoundedString(data.clientSignatoryPosition, 200)
         && isBoundedString(data.signatureKey, 128)
-        && data.signatureScale is number && data.signatureScale >= 50 && data.signatureScale <= 200
+        && data.signatureScale is number && data.signatureScale >= 50 && data.signatureScale <= 300
         && data.showDiscount is bool
         && data.discountPresentation in ['PERCENT', 'PRICES']
         && data.hiddenDiscountAmount in ['GROSS', 'NET']
@@ -292,7 +292,7 @@ service cloud.firestore {
       allow delete: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || resource.data.ownerId == request.auth.uid);
     }
 
     // --- Durable Corporate User Directory (Super-Admin-Only Management) ---
