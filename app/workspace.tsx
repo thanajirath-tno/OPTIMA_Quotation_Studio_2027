@@ -5,7 +5,7 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Check, Cloud, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { getFirebaseAuthClient, testFirestoreConnection } from "../lib/firebase-client";
-import { classifyAutoSaveError, deleteDraftFromFirestore, draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
+import { deleteDraftFromFirestore, draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
 import { calculateLineGross, calculateLineAmount, reverseDiscountPercent, roundMoney, calculatePricing, isComplimentary, complimentaryLabel, type PricingSummary } from "../lib/pricing";
 import { composeDocumentNumber, documentNumberSuffix, documentPrefix, documentYearMonth, validDocumentNumber } from "../lib/document-number";
 import {CompactItem, EditorNavigation, FoldSection, type EditorStage} from "./workspace-ui";
@@ -586,7 +586,6 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   // --- Periodic Firestore Auto-Save ---
   const [firestoreUid, setFirestoreUid] = useState<string | null>(null);
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [autoSaveErrorReason, setAutoSaveErrorReason] = useState<string>("");
   const [autoSaveFeedback, setAutoSaveFeedback] = useState<"hidden" | "saving" | "completed">("hidden");
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [autoSaveMode, setAutoSaveMode] = useState<"firestore" | "local" | null>(null);
@@ -594,22 +593,12 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   const firestoreFingerprintRef = useRef<Record<string, string>>({});
   const autoSaveInFlightRef = useRef(false);
   const hydratedRemoteDraftsRef = useRef<Set<string>>(new Set());
-  const hydrationInFlightRef = useRef<Record<string, Promise<void>>>({});
   const autoSaveFeedbackTimerRef = useRef<number | null>(null);
-  const autoSaveRetryTimerRef = useRef<number | null>(null);
-  const autoSaveRetryCountRef = useRef(0);
 
   const clearAutoSaveFeedbackTimer = useCallback(() => {
     if (autoSaveFeedbackTimerRef.current !== null) {
       window.clearTimeout(autoSaveFeedbackTimerRef.current);
       autoSaveFeedbackTimerRef.current = null;
-    }
-  }, []);
-
-  const clearAutoSaveRetryTimer = useCallback(() => {
-    if (autoSaveRetryTimerRef.current !== null) {
-      window.clearTimeout(autoSaveRetryTimerRef.current);
-      autoSaveRetryTimerRef.current = null;
     }
   }, []);
 
@@ -622,10 +611,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     }, 2_400);
   }, [clearAutoSaveFeedbackTimer]);
 
-  useEffect(() => () => {
-    clearAutoSaveFeedbackTimer();
-    clearAutoSaveRetryTimer();
-  }, [clearAutoSaveFeedbackTimer, clearAutoSaveRetryTimer]);
+  useEffect(() => clearAutoSaveFeedbackTimer, [clearAutoSaveFeedbackTimer]);
 
   useEffect(() => {
     void testFirestoreConnection();
@@ -653,7 +639,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     const cacheKey = `${firestoreUid}:${draftId}`;
     if (hydratedRemoteDraftsRef.current.has(cacheKey)) return;
     let active = true;
-    const loadPromise = loadDraftFromFirestore(firestoreUid, draftId)
+    void loadDraftFromFirestore(firestoreUid, draftId)
       .then((loaded) => {
         firestoreExistsRef.current[draftId] = loaded.exists;
         if (!active) return;
@@ -664,7 +650,6 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           setLastSavedAt(loaded.updatedAtMs);
           setAutoSaveMode("firestore");
           setAutoSaveStatus("saved");
-          setAutoSaveErrorReason("");
         }
         const current = activeDocument.current;
         const isBlankNewDraft =
@@ -695,23 +680,14 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       })
       .catch(() => {
         // Error already logged with structured context via handleFirestoreError.
-        if (active) hydratedRemoteDraftsRef.current.add(cacheKey);
-      })
-      .finally(() => {
-        if (hydrationInFlightRef.current[cacheKey] === loadPromise) {
-          delete hydrationInFlightRef.current[cacheKey];
-        }
       });
-    hydrationInFlightRef.current[cacheKey] = loadPromise;
     return () => {
       active = false;
     };
   }, [firestoreUid, view, state.documentType, state.id, state.historyVersion, state.cancelled]);
 
-  const persistAutoSaveRef = useRef<(snapshot: State, options?: { force?: boolean }) => Promise<void>>(async () => {});
-
   const persistAutoSave = useCallback(
-    async (snapshot: State, options?: { force?: boolean }) => {
+    async (snapshot: State) => {
       if (
         snapshot.historyVersion ||
         snapshot.cancelled ||
@@ -724,14 +700,11 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       const draftId = draftDocIdFor(snapshot.documentType, snapshot.id);
       const sanitized = sanitizeDraftForFirestore(snapshot);
       const fingerprint = draftContentFingerprint(sanitized);
-      if (!options?.force && firestoreFingerprintRef.current[draftId] === fingerprint) return;
+      if (firestoreFingerprintRef.current[draftId] === fingerprint) return;
 
       if (!firestoreUid) {
-        clearAutoSaveRetryTimer();
-        autoSaveRetryCountRef.current = 0;
         firestoreFingerprintRef.current[draftId] = fingerprint;
         clearAutoSaveFeedbackTimer();
-        setAutoSaveErrorReason("");
         setAutoSaveStatus("saving");
         setAutoSaveFeedback("saving");
         autoSaveFeedbackTimerRef.current = window.setTimeout(() => {
@@ -744,19 +717,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
         return;
       }
 
-      const cacheKey = `${firestoreUid}:${draftId}`;
-      const pendingHydration = hydrationInFlightRef.current[cacheKey];
-      if (pendingHydration) {
-        await Promise.race([
-          pendingHydration,
-          new Promise<void>((resolve) => window.setTimeout(resolve, 2_000)),
-        ]);
-        if (leaving.current || saveInFlight.current || autoSaveInFlightRef.current) return;
-        if (!options?.force && firestoreFingerprintRef.current[draftId] === fingerprint) return;
-      }
-
       autoSaveInFlightRef.current = true;
-      clearAutoSaveRetryTimer();
       clearAutoSaveFeedbackTimer();
       setAutoSaveStatus("saving");
       setAutoSaveFeedback("saving");
@@ -769,53 +730,19 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
         );
         firestoreExistsRef.current[draftId] = result.existsOnServer;
         firestoreFingerprintRef.current[draftId] = result.fingerprint;
-        autoSaveRetryCountRef.current = 0;
         setLastSavedAt(result.savedAtMs);
         setAutoSaveMode("firestore");
-        setAutoSaveErrorReason("");
         setAutoSaveStatus("saved");
         flashAutoSaveCompleted();
-      } catch (error) {
-        const diagnosis = classifyAutoSaveError(error, snapshot.lang);
-        setAutoSaveErrorReason(diagnosis.message);
+      } catch {
         setAutoSaveStatus("error");
         setAutoSaveFeedback("hidden");
-        const retryDelaysMs = [10_000, 30_000, 60_000];
-        if (diagnosis.retryable && autoSaveRetryCountRef.current < retryDelaysMs.length) {
-          const delay = retryDelaysMs[autoSaveRetryCountRef.current++];
-          autoSaveRetryTimerRef.current = window.setTimeout(() => {
-            autoSaveRetryTimerRef.current = null;
-            void persistAutoSaveRef.current(activeDocument.current, { force: true });
-          }, delay);
-        }
       } finally {
         autoSaveInFlightRef.current = false;
       }
     },
-    [firestoreUid, clearAutoSaveFeedbackTimer, clearAutoSaveRetryTimer, flashAutoSaveCompleted],
+    [firestoreUid, clearAutoSaveFeedbackTimer, flashAutoSaveCompleted],
   );
-
-  useEffect(() => {
-    persistAutoSaveRef.current = persistAutoSave;
-  }, [persistAutoSave]);
-
-  const retryAutoSave = useCallback(() => {
-    clearAutoSaveRetryTimer();
-    autoSaveRetryCountRef.current = 0;
-    setAutoSaveErrorReason("");
-    void persistAutoSave(activeDocument.current, { force: true });
-  }, [clearAutoSaveRetryTimer, persistAutoSave]);
-
-  useEffect(() => {
-    if (view !== "builder" || state.historyVersion || state.cancelled) return;
-    const handleOnline = () => {
-      if (autoSaveStatus === "error") {
-        retryAutoSave();
-      }
-    };
-    window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
-  }, [view, state.historyVersion, state.cancelled, autoSaveStatus, retryAutoSave]);
 
   const autoSaveEditVersionRef = useRef(0);
   const autoSaveLastAttemptVersionRef = useRef(0);
@@ -1534,18 +1461,13 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
                   role="status"
                   aria-live="polite"
                   title={
-                    autoSaveStatus === "error"
-                      ? autoSaveErrorReason ||
-                        (state.lang === "th"
-                          ? "บันทึกอัตโนมัติคลาวด์ขัดข้องชั่วคราว — ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์"
-                          : "Cloud auto-save temporarily paused — your draft is still backed up locally in this browser.")
-                      : autoSaveMode === "firestore"
-                        ? state.lang === "th"
-                          ? "บันทึกอัตโนมัติไปยัง Firestore (เวลาประเทศไทย)"
-                          : "Auto-saved to Firestore (Asia/Bangkok)"
-                        : state.lang === "th"
-                          ? "บันทึกฉบับร่างอัตโนมัติ (เวลาประเทศไทย)"
-                          : "Auto-saved draft (Asia/Bangkok)"
+                    autoSaveMode === "firestore"
+                      ? state.lang === "th"
+                        ? "บันทึกอัตโนมัติไปยัง Firestore (เวลาประเทศไทย)"
+                        : "Auto-saved to Firestore (Asia/Bangkok)"
+                      : state.lang === "th"
+                        ? "บันทึกฉบับร่างอัตโนมัติ (เวลาประเทศไทย)"
+                        : "Auto-saved draft (Asia/Bangkok)"
                   }
                 >
                   <span className="autosave-icon-wrap" aria-hidden="true">
@@ -1568,27 +1490,6 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
                               ? "พร้อมบันทึกอัตโนมัติ"
                               : "Auto-save ready"}
                   </span>
-                  {autoSaveStatus === "error" && (
-                    <button
-                      type="button"
-                      className="autosave-retry-btn"
-                      onClick={retryAutoSave}
-                      title={
-                        autoSaveErrorReason ||
-                        (state.lang === "th"
-                          ? "ลองบันทึกอัตโนมัติอีกครั้ง"
-                          : "Retry cloud auto-save")
-                      }
-                      aria-label={
-                        state.lang === "th"
-                          ? "ลองบันทึกอัตโนมัติอีกครั้ง"
-                          : "Retry auto-save"
-                      }
-                    >
-                      <RotateCcw aria-hidden="true" />
-                      <span>{state.lang === "th" ? "ลองใหม่" : "Retry"}</span>
-                    </button>
-                  )}
                 </small>
               )}
             </div>
@@ -1599,7 +1500,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           {view === "pricing" && <div className="pricing-topbar-buttons"><button type="button" className="button primary" onClick={() => createFromPricing(pricingDraftFromValues(pricingValues, state.lang))} aria-label={state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}><ArrowRight/><span className="desktop-label">{state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}</span><span className="mobile-label">{state.lang === "th" ? "สร้างเอกสาร" : "Create"}</span></button></div>}
           {view === "builder" && <><button className="button ghost" aria-label={t.newDoc} disabled={saving} onClick={startNewDocument}><span className="desktop-label">{t.newDoc}</span><span className="mobile-label">{state.lang === "th" ? "ใหม่" : "New"}</span></button>{state.id && !state.cancelled && !state.historyVersion && <button type="button" className="button duplicate-action" aria-label={duplicateLabel} title={state.lang === "th" ? "ทำสำเนาจากฉบับที่บันทึกไว้" : "Duplicate the saved version"} disabled={duplicateDisabled} onClick={() => void duplicateDocument(state.id!)}><Copy aria-hidden="true"/><span>{duplicateShortLabel}</span></button>}<button className="button" aria-label={t.print} disabled={saving || loading || readingSignature} onClick={() => setPrintOptionsOpen(true)}><Printer/><span className="desktop-label">{t.print}</span><span className="mobile-label">PDF</span></button><button className="button primary" aria-label={saving ? t.saving : t.save} disabled={saving || loading || duplicating || readingSignature || state.cancelled || state.historyVersion} onClick={saveDocument}><Save/><span className="desktop-label">{saving ? t.saving : t.save}</span><span className="mobile-label">{saving ? "…" : state.lang === "th" ? "บันทึก" : "Save"}</span></button></>}
         </div>
-        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');const editor=editorRef.current;if(editor){if(editor.scrollTop>0)editor.scrollTop=0;const topOffset=Number.parseFloat(menuRef.current?.parentElement?.style.getPropertyValue("--workspace-preview-top")||"")||190;const rect=editor.getBoundingClientRect();if(rect.top<topOffset-8&&typeof window!=="undefined"){window.scrollTo({top:Math.max(0,window.scrollY+rect.top-topOffset),behavior:"instant"});}}}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{([['edit',state.lang==='th'?'แก้ไข':'Edit'],['split',state.lang==='th'?'แบ่งหน้าจอ':'Split view'],['preview',state.lang==='th'?'ตรวจเอกสาร':'Full preview']] as const).map(([mode,label])=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{label}</button>)}</div></div>}
+        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');const editor=editorRef.current;if(editor){if(editor.scrollTop>0)editor.scrollTop=0;const topOffset=Number.parseFloat(menuRef.current?.parentElement?.style.getPropertyValue("--workspace-preview-top")||"")||190;const rect=editor.getBoundingClientRect();if(rect.top<topOffset-8&&typeof window!=="undefined"){window.scrollTo({top:Math.max(0,window.scrollY+rect.top-topOffset),behavior:"instant"});}}}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{(['edit','split','preview'] as const).map(mode=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{(state.lang==='th'?{edit:'แก้ไข',split:'แบ่งหน้าจอ',preview:'ตรวจเอกสาร'}:{edit:'Edit',split:'Split view',preview:'Full preview'})[mode]}</button>)}</div></div>}
       </header>
       {status && <div className="status" role="status"><span>{status}</span><button type="button" aria-label={state.lang === "th" ? "ปิดการแจ้งเตือน" : "Dismiss"} onClick={() => setStatus("")}>×</button></div>}
       {view === "builder" && !status && autoSaveFeedback !== "hidden" && (
@@ -1638,7 +1539,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           {state.historyVersion&&<p className="document-workflow-note" role="status">HISTORICAL VERSION / ฉบับย้อนหลัง · Revision {state.revision}</p>}{state.id && <details className="revision-tools"><summary>{state.lang==='th'?'ประวัติและข้อมูลภายใน':'History & internal information'}</summary><small>ID: {state.id}</small><button className="button" onClick={loadRevisionHistory}>{state.lang === "th" ? "ประวัติ Revision" : "Revision history"}</button>{revisionRows.length > 0 && <select aria-label="Document revision" value={state.historyVersion ? state.revision : "current"} onChange={e => selectRevision(e.target.value)}><option value="current">{state.lang === "th" ? "ฉบับล่าสุด" : "Current version"}</option>{revisionRows.map(r => <option key={r.revision} value={r.revision}>Revision {r.revision} · {r.createdAt.slice(0,10)}</option>)}</select>}</details>}
           <RichEditingDisabled.Provider value={Boolean(saving || importingInvoice || state.cancelled || state.historyVersion)}><fieldset disabled={saving || importingInvoice || state.cancelled || state.historyVersion} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <div className="form-section editor-stage-details">
-            <div className="type-switch"><button type="button" className={state.documentType === "QUOTATION" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("QUOTATION")}>Quotation</button><button type="button" className={state.documentType === "INVOICE" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("INVOICE")}>Invoice</button><button type="button" className={state.documentType === "RECEIPT" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("RECEIPT")}>Receipt</button></div>
+            <div className="type-switch"><button className={state.documentType === "QUOTATION" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("QUOTATION")}>Quotation</button><button className={state.documentType === "INVOICE" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("INVOICE")}>Invoice</button><button className={state.documentType === "RECEIPT" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("RECEIPT")}>Receipt</button></div>
             <div className="form-grid document-basics">
               <Field label={state.lang === "th" ? "เลขที่เอกสาร *" : "Document No. *"}>{legacyNumber ? <input value={state.documentNo} readOnly title={state.lang === "th" ? "เลขที่เอกสารเดิมจะคงไว้เมื่อแก้ไขเอกสารนี้" : "Legacy document number remains unchanged"}/> : <span className="document-number-control"><span aria-hidden="true" className="document-number-prefix">{documentPrefix(state.documentType)}-{documentYearMonth(state.issueDate) || "YYMM"}-</span><input aria-label={state.lang === "th" ? "ตัวเลขท้ายเลขเอกสาร" : "Numeric document suffix"} inputMode="numeric" value={documentNumberSuffix(state.documentNo, state.documentType, state.issueDate)} maxLength={80 - documentPrefix(state.documentType).length - 6} required autoComplete="off" onChange={(e) => patch({ documentNo: composeDocumentNumber(state.documentType, state.issueDate, e.target.value.replace(/\D/g, "")) })} placeholder="001"/></span>}</Field>
               <Field label={state.lang === "th" ? "สถานะเอกสาร" : "Document Status"}><select value={state.documentStatus} onChange={(e) => patch({ documentStatus: e.target.value as DocumentStatus })}><option value="DRAFT">Draft</option>{state.documentType !== "RECEIPT" && <option value="ISSUED">Issued</option>}{(state.documentType === "RECEIPT" || state.id && state.documentStatus === "PAID") && <option value="PAID" disabled={state.documentType!=="RECEIPT"}>Paid{state.documentType!=="RECEIPT"?" (legacy)":""}</option>}</select></Field>

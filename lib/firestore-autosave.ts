@@ -10,7 +10,6 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import {
-  getFirebaseAuthClient,
   getFirestoreClient,
   handleFirestoreError,
   OperationType,
@@ -368,113 +367,6 @@ export async function loadDraftFromFirestore(
   }
 }
 
-function extractErrorCodeAndMessage(error: unknown): { code: string; message: string } {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? String((error as { code?: unknown }).code).toLowerCase()
-      : "";
-  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
-  let message = rawMessage;
-  if (rawMessage.startsWith("{")) {
-    try {
-      const parsed = JSON.parse(rawMessage) as { error?: unknown };
-      if (typeof parsed.error === "string" && parsed.error) {
-        message = parsed.error;
-      }
-    } catch {
-      // Keep raw message if not valid JSON.
-    }
-  }
-  return { code, message };
-}
-
-async function refreshClientFirebaseToken(): Promise<boolean> {
-  if (typeof window === "undefined") return false;
-  try {
-    const auth = getFirebaseAuthClient();
-    if (!auth.currentUser) return false;
-    await auth.currentUser.getIdToken(true);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export interface AutoSaveErrorDiagnosis {
-  kind: "offline" | "permission" | "auth" | "quota" | "unknown";
-  message: string;
-  retryable: boolean;
-}
-
-export function classifyAutoSaveError(
-  error: unknown,
-  lang: AutoSaveLang,
-): AutoSaveErrorDiagnosis {
-  const th = lang === "th";
-  const { code, message } = extractErrorCodeAndMessage(error);
-  const lower = `${code} ${message}`.toLowerCase();
-  const isBrowserOffline =
-    typeof navigator !== "undefined" && navigator.onLine === false;
-
-  if (
-    isBrowserOffline ||
-    lower.includes("unavailable") ||
-    lower.includes("offline") ||
-    lower.includes("network") ||
-    lower.includes("failed to fetch") ||
-    lower.includes("deadline-exceeded")
-  ) {
-    return {
-      kind: "offline",
-      message: th
-        ? "เชื่อมต่อคลาวด์ไม่ได้ชั่วคราว (ออฟไลน์/เครือข่ายขัดข้อง) — ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์"
-        : "Cloud sync offline or network interrupted — your draft is still backed up locally in this browser.",
-      retryable: true,
-    };
-  }
-
-  if (lower.includes("resource-exhausted") || lower.includes("quota")) {
-    return {
-      kind: "quota",
-      message: th
-        ? "ถึงขีดจำกัดการบันทึกรายวันของ Firestore — ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์ และกดบันทึกเอกสารได้ตามปกติ"
-        : "Daily Firestore write quota reached — your draft is still backed up locally in this browser.",
-      retryable: false,
-    };
-  }
-
-  if (lower.includes("unauthenticated") || lower.includes("auth/")) {
-    return {
-      kind: "auth",
-      message: th
-        ? "เซสชันคลาวด์หมดอายุ — กดลองใหม่ หรือลงชื่อเข้าใช้อีกครั้ง (ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์)"
-        : "Cloud session expired — click Retry or sign in again (draft is still backed up locally).",
-      retryable: true,
-    };
-  }
-
-  if (
-    lower.includes("permission-denied") ||
-    lower.includes("missing or insufficient permissions")
-  ) {
-    return {
-      kind: "permission",
-      message: th
-        ? "สิทธิ์การบันทึกคลาวด์ถูกปฏิเสธ — กดลองใหม่เพื่อรีเฟรชสิทธิ์ (ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์)"
-        : "Cloud auto-save permission denied — click Retry to refresh access (draft is still backed up locally).",
-      retryable: true,
-    };
-  }
-
-  return {
-    kind: "unknown",
-    message: th
-      ? "บันทึกคลาวด์ไม่สำเร็จชั่วคราว — กดลองใหม่ (ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์)"
-      : "Temporary cloud auto-save error — click Retry (draft is still backed up locally).",
-    retryable: true,
-  };
-}
-
 export async function saveDraftToFirestore(
   uid: string,
   draftId: string,
@@ -490,91 +382,51 @@ export async function saveDraftToFirestore(
   const sanitized = sanitizeDraftForFirestore(input);
   const fingerprint = draftContentFingerprint(sanitized);
 
-  const attemptUpdate = () =>
-    updateDoc(ref, {
-      ...sanitized,
-      updatedAt: serverTimestamp(),
-    });
+  if (existsOnServer) {
+    try {
+      await updateDoc(ref, {
+        ...sanitized,
+        updatedAt: serverTimestamp(),
+      });
+      return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code)
+          : "";
+      if (code !== "not-found") {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      // Document was deleted remotely; fall through to create cleanly.
+    }
+  }
 
-  const attemptCreate = () =>
-    setDoc(ref, {
+  try {
+    await setDoc(ref, {
       ownerId: uid,
       ...sanitized,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-
-  const selfHealLegacyDraft = async (): Promise<boolean> => {
-    try {
-      await deleteDoc(ref);
-      await attemptCreate();
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  if (existsOnServer) {
-    try {
-      await attemptUpdate();
-      return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-    } catch (error) {
-      const { code } = extractErrorCodeAndMessage(error);
-      if (code === "not-found") {
-        // Document was deleted remotely; fall through to create cleanly.
-      } else if (code === "permission-denied" || code === "unauthenticated") {
-        await refreshClientFirebaseToken();
-        try {
-          await attemptUpdate();
-          return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-        } catch (retryError) {
-          const { code: retryCode } = extractErrorCodeAndMessage(retryError);
-          if (retryCode === "not-found") {
-            // Fall through to create cleanly.
-          } else if (retryCode === "permission-denied" && (await selfHealLegacyDraft())) {
-            return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-          } else {
-            handleFirestoreError(retryError, OperationType.UPDATE, path);
-          }
-        }
-      } else {
-        handleFirestoreError(error, OperationType.UPDATE, path);
-      }
-    }
-  }
-
-  try {
-    await attemptCreate();
     return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
   } catch (error) {
-    const { code } = extractErrorCodeAndMessage(error);
-    if (code === "permission-denied" || code === "unauthenticated") {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (!existsOnServer && code === "permission-denied") {
       try {
-        await attemptUpdate();
+        await updateDoc(ref, {
+          ...sanitized,
+          updatedAt: serverTimestamp(),
+        });
         return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
       } catch (updateError) {
-        const { code: updateCode } = extractErrorCodeAndMessage(updateError);
-        if (updateCode === "permission-denied" || updateCode === "unauthenticated") {
-          await refreshClientFirebaseToken();
-          try {
-            await attemptUpdate();
-            return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-          } catch (refreshedUpdateError) {
-            const { code: refreshedCode } = extractErrorCodeAndMessage(refreshedUpdateError);
-            if (refreshedCode === "not-found") {
-              try {
-                await attemptCreate();
-                return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-              } catch (finalCreateError) {
-                handleFirestoreError(finalCreateError, OperationType.CREATE, path);
-              }
-            }
-            if (refreshedCode === "permission-denied" && (await selfHealLegacyDraft())) {
-              return { savedAtMs: Date.now(), fingerprint, existsOnServer: true };
-            }
-            handleFirestoreError(refreshedUpdateError, OperationType.UPDATE, path);
-          }
-        } else if (updateCode !== "not-found") {
+        const updateCode =
+          typeof updateError === "object" && updateError !== null && "code" in updateError
+            ? String((updateError as { code?: unknown }).code)
+            : "";
+        if (updateCode !== "not-found") {
           handleFirestoreError(updateError, OperationType.UPDATE, path);
         }
       }
