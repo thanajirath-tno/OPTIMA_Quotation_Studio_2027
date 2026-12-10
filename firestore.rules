@@ -266,7 +266,7 @@ service cloud.firestore {
       allow get: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
+        && (resource == null || !('ownerId' in resource.data) || resource.data.ownerId == request.auth.uid);
 
       allow list: if isOwner(userId)
         && isValidId(userId)
@@ -292,7 +292,7 @@ service cloud.firestore {
       allow delete: if isOwner(userId)
         && isValidId(userId)
         && isValidId(draftId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
+        && (resource == null || !('ownerId' in resource.data) || resource.data.ownerId == request.auth.uid);
     }
 
     // --- Durable Corporate User Directory (Super-Admin-Only Management) ---
