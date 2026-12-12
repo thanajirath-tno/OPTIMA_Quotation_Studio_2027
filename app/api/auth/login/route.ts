@@ -14,8 +14,13 @@ import {
   SESSION_TTL_SECONDS,
   sessionCookieOptions,
 } from "../../../../lib/auth-session";
+import { bindFirestoreToken } from "../../../../lib/firestore-context";
 import { resolveAndLinkUserIdentity } from "../../../../lib/identity-link";
-import { clientIpFromRequest, consumeRateLimit } from "../../../../lib/rate-limit";
+import {
+  clientIpFromRequest,
+  consumeRateLimit,
+  resetRateLimit,
+} from "../../../../lib/rate-limit";
 import { readJsonObject, requestInputResponse } from "../../../../lib/request-input";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +30,14 @@ const GENERIC_AUTH_ERROR = "Invalid email or password, or account is not authori
 
 async function handlePOST(request: Request) {
   if (!isValidSameOriginRequest(request)) {
+    console.warn("OPTIMA_LOGIN_ORIGIN_MISMATCH", {
+      origin: request.headers.get("origin") ?? "",
+      host: request.headers.get("host") ?? "",
+      forwardedHost: request.headers.get("x-forwarded-host") ?? "",
+      secFetchSite: request.headers.get("sec-fetch-site") ?? "",
+    });
     return NextResponse.json(
-      { error: "Invalid request origin" },
+      { code: "ORIGIN_MISMATCH", error: "Invalid request origin" },
       { status: 403, headers: NO_STORE },
     );
   }
@@ -67,7 +78,8 @@ async function handlePOST(request: Request) {
 
   const ip = clientIpFromRequest(request);
   const ipLimit = consumeRateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
-  const acctLimit = consumeRateLimit(`login:acct:${ip}:${email}`, 5, 15 * 60 * 1000);
+  const acctLimitKey = `login:acct:${ip}:${email}`;
+  const acctLimit = consumeRateLimit(acctLimitKey, 5, 15 * 60 * 1000);
   if (!ipLimit.allowed || !acctLimit.allowed) {
     const retryAfter = Math.max(ipLimit.retryAfterSeconds, acctLimit.retryAfterSeconds, 60);
     return NextResponse.json(
@@ -102,6 +114,29 @@ async function handlePOST(request: Request) {
         { status: 503, headers: NO_STORE },
       );
     }
+    if (providerResult.code === "RATE_LIMITED") {
+      return NextResponse.json(
+        {
+          code: "RATE_LIMITED",
+          error: "Too many sign-in attempts. Please wait and try again.",
+          retryAfterSeconds: 60,
+        },
+        {
+          status: 429,
+          headers: { ...NO_STORE, "Retry-After": "60" },
+        },
+      );
+    }
+    if (providerResult.code === "EMAIL_PASSWORD_DISABLED") {
+      return NextResponse.json(
+        {
+          code: "EMAIL_PASSWORD_DISABLED",
+          error:
+            "Email/Password sign-in is not enabled in Firebase Authentication. Sign in with Google instead.",
+        },
+        { status: 503, headers: NO_STORE },
+      );
+    }
     if (providerResult.code === "PROVIDER_UNAVAILABLE") {
       return NextResponse.json(
         {
@@ -117,6 +152,10 @@ async function handlePOST(request: Request) {
     );
   }
 
+  // Bind the freshly authenticated Firebase ID token so all Cloud Firestore reads & commits
+  // inside resolveAndLinkUserIdentity and auditLogs succeed under Firestore security rules.
+  bindFirestoreToken(providerResult.idToken);
+
   const linked = await resolveAndLinkUserIdentity({
     email: providerResult.email,
     authUid: providerResult.uid,
@@ -125,11 +164,16 @@ async function handlePOST(request: Request) {
   });
 
   if (!linked.ok) {
+    console.warn("OPTIMA_LOGIN_IDENTITY_REJECTED", {
+      reason: linked.reason,
+    });
     return NextResponse.json(
       { error: GENERIC_AUTH_ERROR },
       { status: 401, headers: NO_STORE },
     );
   }
+
+  resetRateLimit(acctLimitKey);
 
   const { cookieValue } = await createServerSession({
     userId: linked.userId,

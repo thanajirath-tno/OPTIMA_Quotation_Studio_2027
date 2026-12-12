@@ -394,26 +394,259 @@
         "expiresAt",
         "usedAt"
       ]
+    },
+    "StudioMeta": {
+      "title": "StudioMeta",
+      "description": "Global atomic coordination and recovery lock metadata for OPTIMA Quotation Studio cloud storage.",
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["OPTIMA_FIRESTORE_V1"] },
+        "revision": { "type": "number" },
+        "commitId": { "type": "string", "maxLength": 128 },
+        "committedAt": { "type": "number" },
+        "verified": { "type": "boolean" },
+        "recoveryId": { "type": "string", "maxLength": 128 },
+        "recoveryOwner": { "type": "string", "maxLength": 128 },
+        "recoveryEmail": { "type": "string", "maxLength": 254 },
+        "recoveryStartedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "format",
+        "revision",
+        "commitId",
+        "committedAt",
+        "verified",
+        "recoveryId",
+        "recoveryOwner",
+        "recoveryEmail",
+        "recoveryStartedAt"
+      ]
+    },
+    "StudioDocument": {
+      "title": "StudioDocument",
+      "description": "Permanent OPTIMA Quotation, Invoice, or Receipt business record stored in Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentNo": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "documentType": { "type": "string", "enum": ["QUOTATION", "INVOICE", "RECEIPT"] },
+        "clientCompany": { "type": "string", "maxLength": 500 },
+        "issueDate": { "type": "string", "maxLength": 32 },
+        "currency": { "type": "string", "enum": ["THB", "USD", "SGD"] },
+        "totalMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["DRAFT", "ISSUED", "PAID", "CANCELLED"] },
+        "revision": { "type": "number" },
+        "payload": { "type": "string", "maxLength": 550000 },
+        "createdById": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 254 },
+        "updatedById": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "id",
+        "documentNo",
+        "documentType",
+        "clientCompany",
+        "issueDate",
+        "currency",
+        "totalMinor",
+        "status",
+        "revision",
+        "payload",
+        "createdById",
+        "createdByEmail",
+        "updatedById",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudioRevision": {
+      "title": "StudioRevision",
+      "description": "Immutable historical revision snapshot of an OPTIMA business document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "revision": { "type": "number" },
+        "payload": { "type": "string", "maxLength": 550000 },
+        "documentNo": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["DRAFT", "ISSUED", "PAID", "CANCELLED"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "actorEmail": { "type": "string", "maxLength": 254 }
+      },
+      "required": [
+        "id",
+        "documentId",
+        "revision",
+        "payload",
+        "documentNo",
+        "status",
+        "createdAt",
+        "actorEmail"
+      ]
+    },
+    "StudioAuditLog": {
+      "title": "StudioAuditLog",
+      "description": "Append-only activity and audit trail record for OPTIMA Quotation Studio.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "documentNo": { "type": "string", "maxLength": 100 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "details": { "type": "string", "maxLength": 50000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "id",
+        "documentId",
+        "documentNo",
+        "action",
+        "actorId",
+        "actorEmail",
+        "details",
+        "createdAt"
+      ]
+    },
+    "StudioSequence": {
+      "title": "StudioSequence",
+      "description": "Document numbering counter persisted permanently in Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lastNumber": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["key", "lastNumber", "updatedAt"]
+    },
+    "StudioWithholding": {
+      "title": "StudioWithholding",
+      "description": "Permanent 50 Tawi withholding tax certificate record (large evidence payloads transparently chunked into parts).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "revision": { "type": "number" },
+        "payload": { "type": "string", "maxLength": 660000 },
+        "partCount": { "type": "number" },
+        "payloadBytes": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 254 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "id",
+        "revision",
+        "payload",
+        "partCount",
+        "payloadBytes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudioProfile": {
+      "title": "StudioProfile",
+      "description": "Non-RBAC user profile/defaults or shared company settings & customer/service directory persisted in Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 1, "maxLength": 254 },
+        "scope": { "type": "string", "enum": ["SYSTEM", "USER"] },
+        "data": { "type": "string", "maxLength": 660000 },
+        "partCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email", "scope", "data", "partCount", "updatedAt"]
+    },
+    "StudioSignature": {
+      "title": "StudioSignature",
+      "description": "Metadata for an uploaded PNG/JPEG/WebP signature image stored in chunked parts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[0-9a-f\\-]{36}$" },
+        "contentType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp"] },
+        "byteLength": { "type": "number" },
+        "partCount": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "contentType", "byteLength", "partCount", "uploadedBy", "createdAt"]
+    },
+    "StudioPayloadPart": {
+      "title": "StudioPayloadPart",
+      "description": "Bounded chunk document for large withholding records, business directories, or signature images (<= 660 KB per part).",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 660000 }
+      },
+      "required": ["index", "data"]
     }
   },
   "firestore": {
     "/users/{userId}/autosaves/{draftId}": {
-      "schema": {
-        "$ref": "#/entities/WorkspaceDraft"
-      },
+      "schema": { "$ref": "#/entities/WorkspaceDraft" },
       "description": "Owner-isolated periodic auto-save snapshots for OPTIMA Quotation Studio document forms."
     },
     "/app_users/{emailId}": {
-      "schema": {
-        "$ref": "#/entities/AppUser"
-      },
-      "description": "Durable corporate user directory and RBAC access list."
+      "schema": { "$ref": "#/entities/AppUser" },
+      "description": "Durable corporate user directory and RBAC access list (Super Admin managed)."
     },
     "/password_setup_tokens/{tokenHash}": {
-      "schema": {
-        "$ref": "#/entities/PasswordSetupToken"
-      },
+      "schema": { "$ref": "#/entities/PasswordSetupToken" },
       "description": "Admin-issued hashed single-use password setup token audit records."
+    },
+    "/studio_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/StudioMeta" },
+      "description": "Global atomic revision counter and recovery lock state."
+    },
+    "/studio_documents/{docId}": {
+      "schema": { "$ref": "#/entities/StudioDocument" },
+      "description": "Permanent Quotations, Invoices, and Receipts."
+    },
+    "/studio_revisions/{revId}": {
+      "schema": { "$ref": "#/entities/StudioRevision" },
+      "description": "Immutable historical document revisions."
+    },
+    "/studio_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/StudioAuditLog" },
+      "description": "Append-only activity and audit trail records."
+    },
+    "/studio_sequences/{seqId}": {
+      "schema": { "$ref": "#/entities/StudioSequence" },
+      "description": "Document numbering sequence counters."
+    },
+    "/studio_withholding/{whtId}": {
+      "schema": { "$ref": "#/entities/StudioWithholding" },
+      "description": "Permanent 50 Tawi withholding tax certificate records."
+    },
+    "/studio_withholding/{whtId}/parts/{partId}": {
+      "schema": { "$ref": "#/entities/StudioPayloadPart" },
+      "description": "Bounded payload chunks for large 50 Tawi evidence records."
+    },
+    "/studio_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/StudioProfile" },
+      "description": "User issuer profiles/document defaults and shared company settings & business directory."
+    },
+    "/studio_profiles/{profileId}/parts/{partId}": {
+      "schema": { "$ref": "#/entities/StudioPayloadPart" },
+      "description": "Bounded payload chunks for large business directories."
+    },
+    "/studio_signatures/{sigId}": {
+      "schema": { "$ref": "#/entities/StudioSignature" },
+      "description": "Uploaded digital signature image metadata."
+    },
+    "/studio_signatures/{sigId}/parts/{partId}": {
+      "schema": { "$ref": "#/entities/StudioPayloadPart" },
+      "description": "Bounded base64 chunks for uploaded digital signature images."
+    },
+    "/studio_view_audits/{auditId}": {
+      "schema": { "$ref": "#/entities/StudioAuditLog" },
+      "description": "Durable queue for background document view audit events."
     }
   }
 }

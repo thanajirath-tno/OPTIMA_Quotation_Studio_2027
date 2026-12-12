@@ -886,11 +886,19 @@ export default function AccessManager({
               type="button"
               className="button primary"
               onClick={() => {
-                void firebaseSignOut(getFirebaseAuthClient())
-                  .catch(() => {})
-                  .finally(() => {
-                    window.location.assign("/signout-with-chatgpt?return_to=%2F");
-                  });
+                void Promise.allSettled([
+                  fetch("/api/auth/logout", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    cache: "no-store",
+                  }).catch(() => {}),
+                  Promise.race([
+                    firebaseSignOut(getFirebaseAuthClient()).catch(() => {}),
+                    new Promise((resolve) => window.setTimeout(resolve, 1500)),
+                  ]),
+                ]).finally(() => {
+                  window.location.replace("/signout-with-chatgpt?return_to=%2F");
+                });
               }}
             >
               {th ? "ออกจากระบบและเชื่อมต่อใหม่" : "Sign out & reconnect"}

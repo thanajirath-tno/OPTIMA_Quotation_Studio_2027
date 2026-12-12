@@ -155,34 +155,89 @@ export async function createServerSession(input: {
   };
 }
 
+export function decodeJwtExpiryMs(token: string | undefined): number | null {
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString("utf8"),
+    ) as { exp?: unknown };
+    return typeof payload.exp === "number" && Number.isFinite(payload.exp)
+      ? payload.exp * 1000
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function effectiveTokenExpiryMs(
+  token: string | undefined,
+  storedExpiresAt: number | undefined,
+): number | null {
+  const jwtExp = decodeJwtExpiryMs(token);
+  if (jwtExp !== null && typeof storedExpiresAt === "number" && Number.isFinite(storedExpiresAt)) {
+    return Math.min(jwtExp, storedExpiresAt);
+  }
+  if (jwtExp !== null) return jwtExp;
+  if (typeof storedExpiresAt === "number" && Number.isFinite(storedExpiresAt)) {
+    return storedExpiresAt;
+  }
+  return null;
+}
+
+export async function updateSessionFirebaseIdToken(
+  session: ServerSession | undefined,
+  idToken: string,
+): Promise<void> {
+  if (!session || !idToken) return;
+  const jwtExp = decodeJwtExpiryMs(idToken);
+  const updated: ServerSession = {
+    ...session,
+    firebaseIdToken: idToken,
+    ...(jwtExp !== null ? { firebaseIdTokenExpiresAt: jwtExp } : {}),
+  };
+  try {
+    await env.BUCKET.put(sessionKey(session.id), JSON.stringify(updated), {
+      httpMetadata: { contentType: "application/json" },
+    });
+  } catch {
+    // Non-fatal: current request still proceeds with the fresher token.
+  }
+}
+
 export async function getSessionFirebaseIdToken(
   session: ServerSession | undefined,
 ): Promise<string | undefined> {
   if (!session) return undefined;
   const now = Date.now();
-  if (
-    session.firebaseIdToken &&
-    (!session.firebaseIdTokenExpiresAt ||
-      session.firebaseIdTokenExpiresAt > now + 120_000)
-  ) {
+  const expiresAt = effectiveTokenExpiryMs(
+    session.firebaseIdToken,
+    session.firebaseIdTokenExpiresAt,
+  );
+  if (session.firebaseIdToken && expiresAt !== null && expiresAt > now + 120_000) {
     return session.firebaseIdToken;
   }
   if (!session.firebaseRefreshToken) {
-    return !session.firebaseIdTokenExpiresAt || session.firebaseIdTokenExpiresAt > now
-      ? session.firebaseIdToken
-      : undefined;
+    if (session.firebaseIdToken && (expiresAt === null || expiresAt > now + 5_000)) {
+      return session.firebaseIdToken;
+    }
+    return undefined;
   }
   const refreshed = await refreshFirebaseIdToken(session.firebaseRefreshToken);
   if (!refreshed.ok) {
-    return !session.firebaseIdTokenExpiresAt || session.firebaseIdTokenExpiresAt > now
-      ? session.firebaseIdToken
-      : undefined;
+    if (session.firebaseIdToken && expiresAt !== null && expiresAt > now + 5_000) {
+      return session.firebaseIdToken;
+    }
+    return undefined;
   }
+  const refreshedJwtExp = decodeJwtExpiryMs(refreshed.idToken);
   const updated: ServerSession = {
     ...session,
     firebaseIdToken: refreshed.idToken,
     firebaseRefreshToken: refreshed.refreshToken,
-    firebaseIdTokenExpiresAt: Date.now() + refreshed.expiresInSec * 1000,
+    firebaseIdTokenExpiresAt:
+      refreshedJwtExp ?? Date.now() + refreshed.expiresInSec * 1000,
   };
   try {
     await env.BUCKET.put(sessionKey(session.id), JSON.stringify(updated), {
@@ -298,10 +353,33 @@ export async function isEmailRevokedByAdmin(
   }
 }
 
+export function extractCookieValue(cookieHeader: string | null | undefined, name: string): string | undefined {
+  if (!cookieHeader) return undefined;
+  const prefix = `${name}=`;
+  for (const part of cookieHeader.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      const raw = trimmed.slice(prefix.length);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return undefined;
+}
+
 export function isHttpsRequest(request: Request): boolean {
   const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
   if (proto === "https") return true;
+  const origin = request.headers.get("origin")?.trim().toLowerCase() ?? "";
+  if (origin.startsWith("https://")) return true;
+  const referer = request.headers.get("referer")?.trim().toLowerCase() ?? "";
+  if (referer.startsWith("https://")) return true;
   if (proto === "http") return false;
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ?? "";
+  if (forwardedHost && !isLocalHost(forwardedHost)) return true;
   try {
     return new URL(request.url).protocol === "https:";
   } catch {
@@ -321,12 +399,110 @@ export function sessionCookieOptions(request: Request, maxAge: number) {
   };
 }
 
+export function clearAuthSessionCookies(
+  response: {
+    cookies: { set: (name: string, value: string, options?: Record<string, unknown>) => unknown };
+    headers: Headers;
+  },
+  request: Request,
+  cookieNames: string[],
+) {
+  const clearOpts = sessionCookieOptions(request, 0);
+  const expired = "Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  // Set via response.cookies first because NextResponse re-serializes Set-Cookie headers on each cookies.set() call.
+  for (const name of cookieNames) {
+    response.cookies.set(name, "", clearOpts);
+  }
+  for (const name of cookieNames) {
+    response.headers.append(
+      "Set-Cookie",
+      `${name}=; Path=/; Max-Age=0; ${expired}; HttpOnly; Secure; SameSite=None; Partitioned`,
+    );
+    response.headers.append(
+      "Set-Cookie",
+      `${name}=; Path=/; Max-Age=0; ${expired}; HttpOnly; Secure; SameSite=None`,
+    );
+    response.headers.append(
+      "Set-Cookie",
+      `${name}=; Path=/; Max-Age=0; ${expired}; HttpOnly; SameSite=Lax`,
+    );
+  }
+}
+
 function normalizeHostPort(host: string | undefined): string {
   if (!host) return "";
   const trimmed = host.trim().toLowerCase();
   if (trimmed.endsWith(":443")) return trimmed.slice(0, -4);
   if (trimmed.endsWith(":80")) return trimmed.slice(0, -3);
   return trimmed;
+}
+
+function extractUrlOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (!parsed.host) return null;
+    return parsed.origin.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHost(host: string): boolean {
+  const bare = host.split(":")[0]?.toLowerCase() ?? "";
+  return bare === "localhost" || bare === "127.0.0.1" || bare === "0.0.0.0" || bare === "::1";
+}
+
+export function resolvePublicAppOrigin(request: Request): string | undefined {
+  const configuredOrigin = extractUrlOrigin(getAuthProviderConfig().publicOrigin);
+  if (configuredOrigin) return configuredOrigin;
+
+  const headerOrigin = extractUrlOrigin(request.headers.get("origin"));
+  const envAppOrigin = extractUrlOrigin(process.env.APP_URL);
+  if (headerOrigin) {
+    const headerHost = new URL(headerOrigin).host;
+    if (!isLocalHost(headerHost) || !envAppOrigin) {
+      return headerOrigin;
+    }
+  }
+
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (forwardedHost && !isLocalHost(forwardedHost)) {
+    const proto = forwardedProto === "http" ? "http" : "https";
+    const built = extractUrlOrigin(`${proto}://${forwardedHost}`);
+    if (built) return built;
+  }
+
+  if (envAppOrigin) return envAppOrigin;
+
+  try {
+    const url = new URL(request.url);
+    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
+    const proto =
+      forwardedProto === "https" || forwardedProto === "http"
+        ? forwardedProto
+        : url.protocol.replace(/:$/, "");
+    if (host && (proto === "https" || proto === "http")) {
+      return `${proto}://${host}`;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return undefined;
+}
+
+function expandPairedAppHosts(host: string): string[] {
+  if (!host) return [];
+  const hosts = [host];
+  // AI Studio serves the same applet over paired ais-dev-* (dev) and ais-pre-* (shared preview) hosts.
+  if (host.startsWith("ais-dev-") && host.endsWith(".run.app")) {
+    hosts.push(`ais-pre-${host.slice("ais-dev-".length)}`);
+  } else if (host.startsWith("ais-pre-") && host.endsWith(".run.app")) {
+    hosts.push(`ais-dev-${host.slice("ais-pre-".length)}`);
+  }
+  return hosts;
 }
 
 export function isValidSameOriginRequest(request: Request): boolean {
@@ -338,24 +514,37 @@ export function isValidSameOriginRequest(request: Request): boolean {
   } catch {
     return false;
   }
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite === "same-origin") {
+    return true;
+  }
   const forwardedHosts = (request.headers.get("x-forwarded-host") ?? "")
     .split(",")
     .map((entry) => normalizeHostPort(entry))
-    .filter(Boolean);
+    .filter(Boolean)
+    .flatMap(expandPairedAppHosts);
   const hostHeader = normalizeHostPort(request.headers.get("host") ?? undefined);
-  const publicOrigin = getAuthProviderConfig().publicOrigin;
-  let publicHost = "";
-  if (publicOrigin) {
-    try {
-      publicHost = normalizeHostPort(new URL(publicOrigin).host);
-    } catch {
-      publicHost = "";
-    }
+  const hostCandidates = expandPairedAppHosts(hostHeader);
+  let requestUrlHost = "";
+  try {
+    requestUrlHost = normalizeHostPort(new URL(request.url).host);
+  } catch {
+    requestUrlHost = "";
   }
+  const requestUrlCandidates = expandPairedAppHosts(requestUrlHost);
+  const configuredOrigins = [getAuthProviderConfig().publicOrigin, process.env.APP_URL];
+  const configuredHosts = configuredOrigins
+    .map((value) => {
+      const origin = extractUrlOrigin(value);
+      return origin ? normalizeHostPort(new URL(origin).host) : "";
+    })
+    .filter(Boolean)
+    .flatMap(expandPairedAppHosts);
   return Boolean(
     originHost &&
       (forwardedHosts.includes(originHost) ||
-        originHost === hostHeader ||
-        (publicHost && originHost === publicHost)),
+        hostCandidates.includes(originHost) ||
+        requestUrlCandidates.includes(originHost) ||
+        configuredHosts.includes(originHost)),
   );
 }

@@ -4,21 +4,31 @@ import { appUsers, auditLogs } from "../../../../db/schema";
 import { eq } from "../../../../db/query";
 import {
   getAuthProvider,
-  getAuthProviderConfig,
   isAllowedCorporateEmail,
   isPasswordAuthConfigured,
 } from "../../../../lib/auth-provider";
 import {
+  isEmailRevokedByAdmin,
   isValidSameOriginRequest,
+  resolvePublicAppOrigin,
   revokeAllSessionsForEmail,
 } from "../../../../lib/auth-session";
 import { bootstrapAdminEmail } from "../../../../lib/authorization";
+import {
+  bindFirestoreToken,
+  getActiveFirestoreToken,
+  isFirestoreRecordStoreEnabled,
+} from "../../../../lib/firestore-context";
 import { getFirestoreUser } from "../../../../lib/firestore-users";
 import {
   markSetupTokenConsumed,
   verifyPasswordSetupToken,
 } from "../../../../lib/password-setup-tokens";
-import { clientIpFromRequest, consumeRateLimit } from "../../../../lib/rate-limit";
+import {
+  clientIpFromRequest,
+  consumeRateLimit,
+  resetRateLimit,
+} from "../../../../lib/rate-limit";
 import { readJsonObject, requestInputResponse } from "../../../../lib/request-input";
 
 export const dynamic = "force-dynamic";
@@ -31,27 +41,30 @@ function isStrongPassword(password: string): boolean {
 }
 
 function buildResetContinueUrl(request: Request): string | undefined {
-  const configuredOrigin = getAuthProviderConfig().publicOrigin;
-  if (configuredOrigin) return `${configuredOrigin}/reset-password`;
-  try {
-    const url = new URL(request.url);
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
-    const proto = forwardedProto || url.protocol.replace(/:$/, "");
-    if (host && (proto === "https" || proto === "http")) {
-      return `${proto}://${host}/reset-password`;
-    }
-  } catch {
-    // Ignore malformed URL
-  }
-  return undefined;
+  const origin = resolvePublicAppOrigin(request);
+  return origin ? `${origin}/?passwordReset=1` : undefined;
+}
+
+function canAccessRecordStoreNow(): boolean {
+  return !isFirestoreRecordStoreEnabled() || Boolean(getActiveFirestoreToken());
+}
+
+async function canWriteAuditInFirestore(email: string, idToken: string | undefined): Promise<boolean> {
+  if (!isFirestoreRecordStoreEnabled()) return true;
+  if (!idToken) return false;
+  const bootstrap = bootstrapAdminEmail();
+  if (bootstrap && email === bootstrap) return true;
+  const remote = await getFirestoreUser(email, idToken).catch(() => null);
+  return Boolean(remote?.active);
 }
 
 async function isActiveCorporateAccount(email: string): Promise<boolean> {
   if (!isAllowedCorporateEmail(email)) return false;
   const bootstrap = bootstrapAdminEmail();
   if (bootstrap && email === bootstrap) return true;
+  if (!canAccessRecordStoreNow()) {
+    return !(await isEmailRevokedByAdmin(email));
+  }
   const [entry] = await getDb()
     .select()
     .from(appUsers)
@@ -65,6 +78,9 @@ async function isActiveCorporateAccount(email: string): Promise<boolean> {
 async function isExplicitlyDisabled(email: string): Promise<boolean> {
   const bootstrap = bootstrapAdminEmail();
   if (bootstrap && email === bootstrap) return false;
+  if (!canAccessRecordStoreNow()) {
+    return await isEmailRevokedByAdmin(email);
+  }
   const [entry] = await getDb()
     .select()
     .from(appUsers)
@@ -206,45 +222,59 @@ async function handlePOST(request: Request) {
 
       await markSetupTokenConsumed(verifiedToken.tokenHash, verifiedToken.email);
       await revokeAllSessionsForEmail(verifiedToken.email, "PASSWORD_SETUP");
+      resetRateLimit(`login:acct:${ip}:${verifiedToken.email}`);
 
-      const now = new Date().toISOString();
-      const db = getDb();
-      const [localRow] = await db
-        .select()
-        .from(appUsers)
-        .where(eq(appUsers.email, verifiedToken.email))
-        .limit(1);
+      let postSetupToken = setupResult.idToken;
+      if (isFirestoreRecordStoreEnabled() && !postSetupToken) {
+        const signInCheck = await provider.signInWithPassword(verifiedToken.email, newPassword);
+        if (signInCheck.ok && signInCheck.idToken) {
+          postSetupToken = signInCheck.idToken;
+        }
+      }
+      if (postSetupToken) {
+        bindFirestoreToken(postSetupToken);
+      }
 
-      await db.batch([
-        db
-          .insert(appUsers)
-          .values({
-            ...(localRow ?? {}),
-            email: verifiedToken.email,
-            role: localRow?.role ?? verifiedToken.role,
-            active: localRow?.active ?? true,
-            updatedAt: now,
-            ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
-          })
-          .onConflictDoUpdate({
-            target: appUsers.email,
-            set: {
-              ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
+      if (await canWriteAuditInFirestore(verifiedToken.email, postSetupToken)) {
+        const now = new Date().toISOString();
+        const db = getDb();
+        const [localRow] = await db
+          .select()
+          .from(appUsers)
+          .where(eq(appUsers.email, verifiedToken.email))
+          .limit(1);
+
+        await db.batch([
+          db
+            .insert(appUsers)
+            .values({
+              ...(localRow ?? {}),
+              email: verifiedToken.email,
+              role: localRow?.role ?? verifiedToken.role,
+              active: localRow?.active ?? true,
               updatedAt: now,
-            },
+              ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
+            })
+            .onConflictDoUpdate({
+              target: appUsers.email,
+              set: {
+                ...(setupResult.uid ? { authProviderUid: setupResult.uid } : {}),
+                updatedAt: now,
+              },
+            }),
+          db.insert(auditLogs).values({
+            id: crypto.randomUUID(),
+            action: "USER_PASSWORD_SETUP_COMPLETED",
+            actorId: setupResult.uid ?? verifiedToken.email,
+            actorEmail: verifiedToken.email,
+            details: JSON.stringify({
+              email: verifiedToken.email,
+              providerAccountCreated: setupResult.created,
+            }),
+            createdAt: now,
           }),
-        db.insert(auditLogs).values({
-          id: crypto.randomUUID(),
-          action: "USER_PASSWORD_SETUP_COMPLETED",
-          actorId: setupResult.uid ?? verifiedToken.email,
-          actorEmail: verifiedToken.email,
-          details: JSON.stringify({
-            email: verifiedToken.email,
-            providerAccountCreated: setupResult.created,
-          }),
-          createdAt: now,
-        }),
-      ]);
+        ]);
+      }
 
       return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
     }
@@ -327,14 +357,27 @@ async function handlePOST(request: Request) {
     }
 
     await revokeAllSessionsForEmail(confirmed.email, "PASSWORD_RESET");
-    await getDb().insert(auditLogs).values({
-      id: crypto.randomUUID(),
-      action: "USER_PASSWORD_RESET",
-      actorId: confirmed.email,
-      actorEmail: confirmed.email,
-      details: "Completed one-time password setup or reset",
-      createdAt: new Date().toISOString(),
-    });
+    resetRateLimit(`login:acct:${ip}:${confirmed.email}`);
+
+    let postResetToken = getActiveFirestoreToken();
+    if (isFirestoreRecordStoreEnabled() && !postResetToken) {
+      const signInCheck = await getAuthProvider().signInWithPassword(confirmed.email, newPassword);
+      if (signInCheck.ok && signInCheck.idToken) {
+        postResetToken = signInCheck.idToken;
+        bindFirestoreToken(postResetToken);
+      }
+    }
+
+    if (await canWriteAuditInFirestore(confirmed.email, postResetToken)) {
+      await getDb().insert(auditLogs).values({
+        id: crypto.randomUUID(),
+        action: "USER_PASSWORD_RESET",
+        actorId: confirmed.email,
+        actorEmail: confirmed.email,
+        details: "Completed one-time password setup or reset",
+        createdAt: new Date().toISOString(),
+      });
+    }
 
     return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
   }

@@ -33,7 +33,7 @@ const bundled = await build({
               : a.path.includes('auth-provider')
                 ? "export const isPasswordAuthConfigured=()=>Boolean(globalThis.startupQA.configured);"
                 : a.path.includes('auth-session')
-                  ? "export const getSessionFirebaseIdToken=async()=>undefined;"
+                  ? "export const getSessionFirebaseIdToken=async()=>globalThis.startupQA.user?'qa-firebase-token':undefined;"
                   : a.path === '../db'
                     ? "export async function storageReady(){globalThis.startupQA.calls++;if(globalThis.startupQA.fail)throw Error('QA storage unavailable');return globalThis.startupQA.ready;}"
                     : "import{jsx}from'react/jsx-runtime';export default function Workspace(){return jsx('div',{children:'QA WORKSPACE'});}",
@@ -61,14 +61,15 @@ const context = (extra = {}) =>
     ...extra,
   });
 
-test('Startup: signed-out visitors see OPTIMA email/password login without reading record storage', async () => {
+test('Startup: signed-out visitors see OPTIMA Google/Gmail login without reading record storage', async () => {
   const state = context({ user: null, fail: true, configured: false });
   const html = renderToStaticMarkup(await Home());
-  assert.match(html, /type="email"/);
-  assert.match(html, /type="password"/);
+  assert.doesNotMatch(html, /type="email"/);
+  assert.doesNotMatch(html, /type="password"/);
+  assert.match(html, /เข้าสู่ระบบด้วย Google/);
   assert.match(html, /@optima-training\.com/);
   assert.match(html, /ยังไม่ได้ตั้งค่า/);
-  assert.doesNotMatch(html, /ChatGPT|Google Sign-In|Local Admin|QA WORKSPACE/);
+  assert.doesNotMatch(html, /ChatGPT|Local Admin|QA WORKSPACE/);
   assert.equal(state.calls, 0);
 });
 

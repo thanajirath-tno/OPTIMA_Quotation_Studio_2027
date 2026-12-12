@@ -10,14 +10,21 @@ import {
   verifyFirebaseIdToken,
 } from "./auth-provider";
 import {
+  decodeJwtExpiryMs,
   getSessionFirebaseIdToken,
   isEmailRevokedByAdmin,
   isValidSameOriginRequest,
+  updateSessionFirebaseIdToken,
 } from "./auth-session";
 import {
   extractFirebaseIdTokenFromRequest,
   getFirestoreUser,
 } from "./firestore-users";
+import {
+  bindFirestoreToken,
+  runWithFirestoreToken,
+} from "./firestore-context";
+import { decodeJwtEmail } from "./firestore-records";
 
 // Legacy constant preserved for existing system settings/directory row keys & backup metadata.
 export const BOOTSTRAP_ADMIN = (
@@ -79,7 +86,10 @@ export async function getAllowedUser(): Promise<ChatGPTUser | null> {
   const auth = await getSessionAuthResult();
   if (auth.status !== "authenticated") return null;
   const firebaseIdToken = await getSessionFirebaseIdToken(auth.session);
-  return (await accessRole(auth.user, firebaseIdToken)) ? auth.user : null;
+  const role = await runWithFirestoreToken(firebaseIdToken, () =>
+    accessRole(auth.user, firebaseIdToken),
+  );
+  return role ? auth.user : null;
 }
 
 export type ApiAuthResult =
@@ -147,6 +157,7 @@ export async function requireApiUser(request?: Request): Promise<ApiAuthResult> 
             ),
           };
         }
+        bindFirestoreToken(rawToken);
         const role = await accessRole({ email: verified.email }, rawToken);
         if (!role) {
           return {
@@ -213,8 +224,32 @@ export async function requireApiUser(request?: Request): Promise<ApiAuthResult> 
   }
 
   const sessionIdToken = await getSessionFirebaseIdToken(auth.session);
-  const firebaseIdToken =
-    sessionIdToken ?? extractFirebaseIdTokenFromRequest(request);
+  const headerIdToken = extractFirebaseIdTokenFromRequest(request);
+  let firebaseIdToken = sessionIdToken;
+  if (headerIdToken) {
+    const headerEmail = decodeJwtEmail(headerIdToken);
+    const expectedEmail = normalizedEmail(auth.user.email);
+    const headerExp = decodeJwtExpiryMs(headerIdToken);
+    const sessionExp = decodeJwtExpiryMs(sessionIdToken);
+    const now = Date.now();
+    const headerUsable =
+      (!headerEmail || headerEmail === expectedEmail) &&
+      (headerExp === null || headerExp > now + 5_000);
+    const sessionExpiredOrStale =
+      !sessionIdToken ||
+      (sessionExp !== null && sessionExp <= now + 60_000) ||
+      (headerExp !== null && sessionExp !== null && headerExp > sessionExp + 60_000);
+    if (headerUsable && sessionExpiredOrStale) {
+      firebaseIdToken = headerIdToken;
+      if (auth.session && headerIdToken !== auth.session.firebaseIdToken) {
+        const verifiedHeader = await verifyFirebaseIdToken(headerIdToken);
+        if (verifiedHeader && normalizedEmail(verifiedHeader.email) === expectedEmail) {
+          void updateSessionFirebaseIdToken(auth.session, headerIdToken);
+        }
+      }
+    }
+  }
+  bindFirestoreToken(firebaseIdToken);
 
   const role = await accessRole(auth.user, firebaseIdToken);
   if (!role) {

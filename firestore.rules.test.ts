@@ -1,6 +1,6 @@
 /**
- * Phase 0 Payload-First Security TDD specification for OPTIMA Firestore Auto-Save Rules.
- * Verifies all 12 Dirty Dozen adversarial payloads against the Eight Pillars contract.
+ * Phase 0 Payload-First Security TDD specification for OPTIMA Firestore Rules.
+ * Verifies all 12 Dirty Dozen adversarial payloads plus permanent studio collection invariants.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -177,10 +177,37 @@ export function verifyRulesContract(rulesPath = join(process.cwd(), "firestore.r
   assert.match(rules, /request\.auth\.token\.email_verified\s*==\s*true/, "Must enforce email_verified == true");
   assert.match(rules, /function\s+isValidId\(id\)/, "Must define isValidId()");
   assert.match(rules, /function\s+isValidWorkspaceDraft\(data\)/, "Must define isValidWorkspaceDraft()");
+  assert.match(rules, /function\s+isActiveStudioUser\(\)/, "Must define isActiveStudioUser()");
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/, "Must enforce affectedKeys().hasOnly() on update");
   assert.match(rules, /incoming\(\)\.ownerId\s*==\s*existing\(\)\.ownerId/, "Must keep ownerId immutable");
   assert.match(rules, /incoming\(\)\.createdAt\s*==\s*existing\(\)\.createdAt/, "Must keep createdAt immutable");
   assert.match(rules, /incoming\(\)\.updatedAt\s*==\s*request\.time/, "Must enforce server request.time on update");
   assert.match(rules, /resource\.data\.ownerId\s*==\s*request\.auth\.uid/, "Must enforce resource.data on allow list");
+
+  for (const collection of [
+    "studio_meta",
+    "studio_documents",
+    "studio_revisions",
+    "studio_audit_logs",
+    "studio_sequences",
+    "studio_withholding",
+    "studio_profiles",
+    "studio_signatures",
+    "studio_view_audits",
+  ]) {
+    assert.match(
+      rules,
+      new RegExp(`match\\s+\\/${collection}\\/\\{`),
+      `Must define explicit security rules for /${collection}`,
+    );
+  }
+  assert.match(rules, /function\s+isValidStudioDocument\(data,\s*docId\)/, "Must validate studio_documents");
+  assert.match(rules, /function\s+isValidStudioRevision\(data,\s*revId\)/, "Must validate studio_revisions");
+  assert.match(rules, /function\s+isValidStudioAuditLog\(data,\s*logId\)/, "Must validate studio_audit_logs");
+  assert.match(rules, /function\s+isValidStudioWithholding\(data,\s*whtId\)/, "Must validate studio_withholding");
+  assert.match(rules, /function\s+isValidStudioProfile\(data,\s*profileId\)/, "Must validate studio_profiles");
+  assert.match(rules, /function\s+isValidStudioSignature\(data,\s*sigId\)/, "Must validate studio_signatures");
+  assert.match(rules, /function\s+canWriteProfile\(profileId\)/, "Must enforce owner/admin writes for studio_profiles");
+  assert.match(rules, /existsAfter\(/, "Must enforce parent existence atomicity on chunk subcollections");
   assert.equal(DIRTY_DOZEN_PAYLOADS.length, 12, "Must define all 12 Dirty Dozen payloads");
 }

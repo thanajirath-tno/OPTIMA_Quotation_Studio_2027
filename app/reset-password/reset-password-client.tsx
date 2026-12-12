@@ -7,9 +7,12 @@ const copy = {
   th: {
     title: "ตั้งรหัสผ่านใหม่",
     setupTitle: "ตั้งรหัสผ่านเพื่อเริ่มใช้งาน",
+    returnTitle: "พร้อมเข้าสู่ระบบ",
     description: "กรอกรหัสผ่านใหม่ของคุณสำหรับเข้าใช้งาน OPTIMA Quotation Studio",
     setupDescription:
       "ยินดีต้อนรับสู่ OPTIMA Quotation Studio กรุณากำหนดรหัสผ่านส่วนตัวของคุณเพื่อเริ่มเข้าใช้งาน",
+    returnDescription:
+      "หากคุณตั้งรหัสผ่านใหม่เรียบร้อยแล้ว สามารถกลับไปหน้าเข้าสู่ระบบเพื่อลงชื่อเข้าใช้งานได้ทันที หรือขอลิงก์ใหม่จากหน้าเข้าสู่ระบบ",
     verifying: "กำลังตรวจสอบลิงก์แบบใช้ครั้งเดียว…",
     invalidLink:
       "ลิงก์นี้ไม่ถูกต้อง หมดอายุ หรือถูกใช้งานไปแล้ว กรุณาขอลิงก์ใหม่จากหน้าเข้าสู่ระบบหรือติดต่อผู้ดูแลระบบ",
@@ -19,6 +22,8 @@ const copy = {
     newPasswordLabel: "รหัสผ่านใหม่",
     newPasswordHint: "อย่างน้อย 10 ตัวอักษร และต้องมีทั้งตัวอักษรภาษาอังกฤษและตัวเลข",
     confirmPasswordLabel: "ยืนยันรหัสผ่านใหม่",
+    showPassword: "แสดงรหัสผ่าน",
+    hidePassword: "ซ่อนรหัสผ่าน",
     submitAction: "บันทึกรหัสผ่านใหม่",
     saving: "กำลังบันทึก…",
     mismatch: "รหัสผ่านทั้งสองช่องไม่ตรงกัน",
@@ -34,10 +39,13 @@ const copy = {
   en: {
     title: "Set new password",
     setupTitle: "Create your password",
+    returnTitle: "Ready to sign in",
     description:
       "Choose a new password for signing in to OPTIMA Quotation Studio.",
     setupDescription:
       "Welcome to OPTIMA Quotation Studio. Choose your personal password to activate your account.",
+    returnDescription:
+      "If you have already finished setting your new password, return to the sign-in screen now, or request a new reset link from there.",
     verifying: "Verifying one-time link…",
     invalidLink:
       "This one-time link is invalid, expired, or has already been used. Request a new link from the sign-in screen or contact your administrator.",
@@ -47,6 +55,8 @@ const copy = {
     newPasswordLabel: "New password",
     newPasswordHint: "At least 10 characters, including letters and numbers.",
     confirmPasswordLabel: "Confirm new password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     submitAction: "Save new password",
     saving: "Saving…",
     mismatch: "Passwords do not match.",
@@ -61,6 +71,41 @@ const copy = {
   },
 } as const;
 
+function EyeIcon({ visible }: { visible: boolean }) {
+  if (visible) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C7 20 2.73 16.89 1 12c.73-2.06 2.02-3.88 3.69-5.26" />
+        <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c5 0 9.27 3.11 11 8a11.05 11.05 0 0 1-2.16 3.19" />
+        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+        <line x1="1" y1="1" x2="23" y2="23" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 export default function ResetPasswordClient({
   oobCode,
   setupToken = "",
@@ -73,12 +118,14 @@ export default function ResetPasswordClient({
   const hasToken = Boolean(oobCode || setupToken);
   const isSetupFlow = Boolean(setupToken && !oobCode);
   const [lang, setLang] = useState<keyof typeof copy>("th");
-  const [phase, setPhase] = useState<"verifying" | "ready" | "invalid" | "done">(
-    !providerConfigured || !hasToken ? "invalid" : "verifying",
-  );
+  const [phase, setPhase] = useState<
+    "verifying" | "ready" | "invalid" | "returnToLogin" | "done"
+  >(!providerConfigured ? "invalid" : !hasToken ? "returnToLogin" : "verifying");
   const [verifiedEmail, setVerifiedEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const t = copy[lang];
@@ -92,6 +139,7 @@ export default function ResetPasswordClient({
       try {
         const res = await fetch("/api/auth/reset-password", {
           method: "POST",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "verify",
@@ -140,6 +188,7 @@ export default function ResetPasswordClient({
     try {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "confirm",
@@ -226,16 +275,20 @@ export default function ResetPasswordClient({
             <h1 id="qs-reset-title">
               {phase === "done"
                 ? t.successTitle
-                : isSetupFlow
-                  ? t.setupTitle
-                  : t.title}
+                : phase === "returnToLogin"
+                  ? t.returnTitle
+                  : isSetupFlow
+                    ? t.setupTitle
+                    : t.title}
             </h1>
             <p className="qs-description">
               {phase === "done"
                 ? t.successMessage
-                : isSetupFlow
-                  ? t.setupDescription
-                  : t.description}
+                : phase === "returnToLogin"
+                  ? t.returnDescription
+                  : isSetupFlow
+                    ? t.setupDescription
+                    : t.description}
             </p>
 
             {!providerConfigured && (
@@ -248,6 +301,14 @@ export default function ResetPasswordClient({
               <p className="qs-status-notice" role="status">
                 {t.verifying}
               </p>
+            )}
+
+            {providerConfigured && phase === "returnToLogin" && (
+              <div className="qs-auth-form">
+                <Link className="qs-sign-in-action" href="/">
+                  {t.backToLogin}
+                </Link>
+              </div>
             )}
 
             {providerConfigured && phase === "invalid" && (
@@ -276,20 +337,32 @@ export default function ResetPasswordClient({
                   <label className="qs-local-label" htmlFor="qs-new-password">
                     {t.newPasswordLabel}
                   </label>
-                  <input
-                    id="qs-new-password"
-                    className="qs-local-input"
-                    type="password"
-                    autoComplete="new-password"
-                    maxLength={128}
-                    value={newPassword}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setNewPassword(event.target.value);
-                      if (error) setError("");
-                    }}
-                  />
-                  <span className="qs-help" style={{ marginTop: 0 }}>
+                  <div className="relative flex items-center">
+                    <input
+                      id="qs-new-password"
+                      className="qs-local-input pr-11"
+                      type={showNewPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      maxLength={128}
+                      value={newPassword}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setNewPassword(event.target.value);
+                        if (error) setError("");
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-2 flex h-8 w-8 items-center justify-center rounded-md border-0 bg-transparent text-[#5F6784] hover:bg-[#F4F6FB] hover:text-[#1F4397]"
+                      aria-label={showNewPassword ? t.hidePassword : t.showPassword}
+                      aria-pressed={showNewPassword}
+                      disabled={busy}
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                    >
+                      <EyeIcon visible={showNewPassword} />
+                    </button>
+                  </div>
+                  <span className="qs-help mt-0">
                     {t.newPasswordHint}
                   </span>
                 </div>
@@ -297,19 +370,31 @@ export default function ResetPasswordClient({
                   <label className="qs-local-label" htmlFor="qs-confirm-password">
                     {t.confirmPasswordLabel}
                   </label>
-                  <input
-                    id="qs-confirm-password"
-                    className="qs-local-input"
-                    type="password"
-                    autoComplete="new-password"
-                    maxLength={128}
-                    value={confirmPassword}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setConfirmPassword(event.target.value);
-                      if (error) setError("");
-                    }}
-                  />
+                  <div className="relative flex items-center">
+                    <input
+                      id="qs-confirm-password"
+                      className="qs-local-input pr-11"
+                      type={showConfirmPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      maxLength={128}
+                      value={confirmPassword}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setConfirmPassword(event.target.value);
+                        if (error) setError("");
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-2 flex h-8 w-8 items-center justify-center rounded-md border-0 bg-transparent text-[#5F6784] hover:bg-[#F4F6FB] hover:text-[#1F4397]"
+                      aria-label={showConfirmPassword ? t.hidePassword : t.showPassword}
+                      aria-pressed={showConfirmPassword}
+                      disabled={busy}
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    >
+                      <EyeIcon visible={showConfirmPassword} />
+                    </button>
+                  </div>
                 </div>
                 {error && (
                   <p className="qs-local-error" role="alert">

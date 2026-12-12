@@ -13,6 +13,7 @@ import { paymentGuardError } from "../../../lib/payment-guard-errors";
 import { readJsonObject, requestInputResponse } from "../../../lib/request-input";
 import {secondaryDocumentDate,receiptPaymentError,sourceIsIssued} from "../../../lib/payment-workflow";
 import { validateDocumentFields } from "../../../lib/document-validation";
+import { isPropagatedFirestoreError } from "../../../lib/firestore-records";
 
 export const dynamic = "force-dynamic";
 const VALID_STATUS = new Set(["DRAFT", "ISSUED", "PAID"]);
@@ -37,7 +38,10 @@ async function handleGET(request: Request) {
     let filtered;try{filtered=filterDocumentMetadata(metadata as Array<import('../../../db/schema').DocumentRow>,params);}catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid filters'},{status:400});}
     const offset=Math.min(10000000,Math.max(0,Math.floor(Number(params.get('offset'))||0))),rows=filtered.slice(offset,offset+100);
     return Response.json({ documents: rows }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) { return unavailable(error); }
+  } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
+    return unavailable(error);
+  }
 }
 
 async function handlePOST(request: Request) {
@@ -187,6 +191,7 @@ async function handlePOST(request: Request) {
     await db.batch(writes as [typeof writes[number], ...typeof writes[number][]]);
     return Response.json({ id, documentNo, documentStatus, relatedQuotationNo: normalizedPayload.relatedQuotationNo, revision, payload: normalizedPayload, warnings, action, updatedAt: now });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     const inputError = requestInputResponse(error);
     if (inputError) return inputError;
     const paymentError = paymentGuardError(error);

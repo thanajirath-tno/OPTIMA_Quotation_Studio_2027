@@ -5,10 +5,11 @@ import {
   LOCAL_SIGNED_OUT_COOKIE,
 } from "../../../chatgpt-auth";
 import {
+  clearAuthSessionCookies,
+  extractCookieValue,
   isValidSameOriginRequest,
   revokeServerSessionByCookie,
   SESSION_COOKIE_NAME,
-  sessionCookieOptions,
 } from "../../../../lib/auth-session";
 
 export const dynamic = "force-dynamic";
@@ -23,26 +24,24 @@ export async function POST(request: Request) {
     );
   }
 
-  try {
-    const cookieStore = await cookies();
-    const rawCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-    if (rawCookie) {
-      await revokeServerSessionByCookie(rawCookie);
+  let rawCookie = extractCookieValue(request.headers.get("cookie"), SESSION_COOKIE_NAME);
+  if (!rawCookie) {
+    try {
+      const cookieStore = await cookies();
+      rawCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    } catch {
+      // Ignore outside request context
     }
-  } catch {
-    // Ignore outside request context
+  }
+  if (rawCookie) {
+    await revokeServerSessionByCookie(rawCookie).catch(() => {});
   }
 
-  const clearOpts = sessionCookieOptions(request, 0);
   const response = NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE });
-  response.cookies.set(SESSION_COOKIE_NAME, "", clearOpts);
-  response.cookies.set(LOCAL_SIGNED_OUT_COOKIE, "", clearOpts);
-  response.cookies.set(LOCAL_EMAIL_COOKIE, "", clearOpts);
-  if (clearOpts.secure) {
-    response.headers.append(
-      "Set-Cookie",
-      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`,
-    );
-  }
+  clearAuthSessionCookies(response, request, [
+    SESSION_COOKIE_NAME,
+    LOCAL_SIGNED_OUT_COOKIE,
+    LOCAL_EMAIL_COOKIE,
+  ]);
   return response;
 }

@@ -6,6 +6,7 @@ import { getDb } from "../../../../db";
 import { auditLogs, documents, documentRevisions } from "../../../../db/schema";
 import { paymentGuardError } from "../../../../lib/payment-guard-errors";
 import { documentDisplayPayload } from "../../../../lib/document-validation";
+import { isPropagatedFirestoreError } from "../../../../lib/firestore-records";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ async function handleGET(request: Request, context: { params: Promise<{ id: stri
     recordViewInBackground({ id: crypto.randomUUID(), documentId: row.id, documentNo: row.documentNo, action: "VIEWED", actorId: user.userId, actorEmail: user.email, details: "เปิดดูเอกสาร", createdAt: new Date().toISOString() });
     return Response.json({ document: { ...row, payload: { ...documentDisplayPayload(payload), id: row.id, documentNo: row.documentNo, documentType: row.documentType, clientCompany: row.clientCompany, issueDate: row.issueDate, currency: row.currency, revision: row.revision, documentStatus: displayStatus }, cancelled: row.status === "CANCELLED" } }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     console.error("document detail api", error);
     return Response.json({ error: "ไม่สามารถเปิดเอกสารได้" }, { status: 500 });
   }
@@ -54,6 +56,7 @@ async function handleDELETE(request: Request, context: { params: Promise<{ id: s
     ]);
     return Response.json({ id, documentNo: row.documentNo, cancelledAt: now });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     const paymentError = paymentGuardError(error);
     if (paymentError) return Response.json({error:paymentError},{status:409});
     if (String(error).includes("document_revisions")) return Response.json({error:"Document changed. Reload before cancelling."},{status:409});
@@ -84,6 +87,7 @@ async function handlePATCH(request: Request, context: { params: Promise<{ id: st
     ]);
     return Response.json({ id, documentNo: row.documentNo, status: restoredStatus, restoredAt: now });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     const paymentError = paymentGuardError(error);
     if (paymentError) return Response.json({error:paymentError},{status:409});
     if (String(error).includes("document_revisions")) return Response.json({error:"Document changed. Reload before restoring."},{status:409});

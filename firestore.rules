@@ -7,325 +7,127 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // --- Hardened Global Primitives ---
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn()
-        && (
-          ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
-          || (
-            'firebase' in request.auth.token
-            && request.auth.token.firebase is map
-            && 'sign_in_provider' in request.auth.token.firebase
-            && request.auth.token.firebase.sign_in_provider == 'password'
-          )
-        );
-    }
-
-    function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
-    }
-
+    // --- Minimal Leaf Global Primitives (3 leaf functions, flat boolean logic) ---
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidEmailDocId(id) {
-      return id is string
-        && id.size() >= 5
-        && id.size() <= 254
-        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
-    }
-
-    function isCorporateEmail(email) {
-      return email is string
-        && email.size() >= 5
-        && email.size() <= 254
-        && email.matches('^[a-z0-9._%+\\-]+@optima-training\\.com$');
-    }
-
-    function isValidTokenHash(hash) {
-      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
-    }
-
     function isBootstrapAdmin() {
-      return isSignedIn()
-        && 'email' in request.auth.token
+      return request.auth != null
         && request.auth.token.email is string
         && request.auth.token.email.lower() == 'thanajirath@optima-training.com';
     }
 
-    function isDirectoryAdmin() {
-      return isBootstrapAdmin()
-        || (
-          isVerifiedUser()
-          && 'email' in request.auth.token
-          && request.auth.token.email is string
-          && isValidEmailDocId(request.auth.token.email.lower())
-          && exists(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower()))
-          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower())).data.active == true
-          && get(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower())).data.role == 'ADMIN'
-        );
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
-    function isBoundedString(val, maxLen) {
-      return val is string && val.size() <= maxLen;
-    }
-
-    function isValidDraftItem(item) {
-      return item is map
-        && item.keys().hasAll([
-          'id', 'mode', 'category', 'description', 'details',
-          'qty', 'unit', 'unitPrice', 'discount', 'amount', 'quantityText'
-        ])
-        && item.keys().hasOnly([
-          'id', 'mode', 'category', 'description', 'details',
-          'qty', 'unit', 'unitPrice', 'discount', 'amount', 'quantityText',
-          'amountDisplay', 'discountPrecision', 'netUnitPrice'
-        ])
-        && isBoundedString(item.id, 128)
-        && item.mode in ['QUANTITY', 'AMOUNT', 'TEXT']
-        && isBoundedString(item.category, 200)
-        && isBoundedString(item.description, 5000)
-        && isBoundedString(item.details, 5000)
-        && item.qty is number && item.qty >= 0
-        && isBoundedString(item.unit, 100)
-        && item.unitPrice is number && item.unitPrice >= 0
-        && item.discount is number && item.discount >= 0 && item.discount <= 100
-        && item.amount is number && item.amount >= 0
-        && isBoundedString(item.quantityText, 200)
-        && (!('amountDisplay' in item) || item.amountDisplay in ['OFFERED', 'INCLUDED'])
-        && (!('discountPrecision' in item) || item.discountPrecision == 6)
-        && (!('netUnitPrice' in item) || (item.netUnitPrice is number && item.netUnitPrice >= 0));
-    }
-
-    function isValidItemsList(items) {
-      return items is list
-        && items.size() <= 100
+    // Request-constant corporate RBAC check: Super Admin or active employee in app_users.
+    function isActiveStudioUser() {
+      return request.auth != null
+        && request.auth.token.email is string
         && (
-          items.size() == 0
-          || (isValidDraftItem(items[0]) && isValidDraftItem(items[items.size() - 1]))
+          request.auth.token.email.lower() == 'thanajirath@optima-training.com'
+          || get(/databases/$(database)/documents/app_users/$(request.auth.token.email.lower())).data.active == true
         );
-    }
-
-    function draftMutableFields() {
-      return [
-        'documentType', 'documentId', 'documentNo', 'documentStatus', 'lang',
-        'issueDate', 'validUntil', 'dueDate', 'paymentDate',
-        'currency', 'priceMode', 'vatRate', 'documentDiscount', 'withholdingTaxRate',
-        'programTitle', 'projectCode', 'clientPo', 'clientBranch',
-        'relatedQuotationId', 'relatedQuotationNo', 'relatedInvoiceNo',
-        'paymentMethod', 'paymentReference',
-        'clientCompany', 'clientAddress', 'clientTaxId',
-        'contactName', 'contactPhone', 'contactEmail',
-        'issuerName', 'issuerPosition', 'issuerPhone', 'issuerEmail',
-        'paymentTerms', 'notes',
-        'optimaSignatoryName', 'optimaSignatoryPosition',
-        'clientSignatoryName', 'clientSignatoryPosition',
-        'signatureKey', 'signatureScale',
-        'showDiscount', 'discountPresentation', 'hiddenDiscountAmount',
-        'items', 'updatedAt'
-      ];
-    }
-
-    function draftAllFields() {
-      return [
-        'ownerId', 'createdAt',
-        'documentType', 'documentId', 'documentNo', 'documentStatus', 'lang',
-        'issueDate', 'validUntil', 'dueDate', 'paymentDate',
-        'currency', 'priceMode', 'vatRate', 'documentDiscount', 'withholdingTaxRate',
-        'programTitle', 'projectCode', 'clientPo', 'clientBranch',
-        'relatedQuotationId', 'relatedQuotationNo', 'relatedInvoiceNo',
-        'paymentMethod', 'paymentReference',
-        'clientCompany', 'clientAddress', 'clientTaxId',
-        'contactName', 'contactPhone', 'contactEmail',
-        'issuerName', 'issuerPosition', 'issuerPhone', 'issuerEmail',
-        'paymentTerms', 'notes',
-        'optimaSignatoryName', 'optimaSignatoryPosition',
-        'clientSignatoryName', 'clientSignatoryPosition',
-        'signatureKey', 'signatureScale',
-        'showDiscount', 'discountPresentation', 'hiddenDiscountAmount',
-        'items', 'updatedAt'
-      ];
-    }
-
-    function isValidWorkspaceDraft(data) {
-      return data.keys().hasAll(draftAllFields())
-        && data.keys().hasOnly(draftAllFields())
-        && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
-        && data.documentType in ['QUOTATION', 'INVOICE', 'RECEIPT']
-        && isBoundedString(data.documentId, 128)
-        && isBoundedString(data.documentNo, 100)
-        && data.documentStatus in ['DRAFT', 'ISSUED', 'PAID']
-        && data.lang in ['th', 'en']
-        && isBoundedString(data.issueDate, 32)
-        && isBoundedString(data.validUntil, 32)
-        && isBoundedString(data.dueDate, 32)
-        && isBoundedString(data.paymentDate, 32)
-        && data.currency in ['THB', 'USD', 'SGD']
-        && data.priceMode in ['EXCLUDE', 'INCLUDE']
-        && data.vatRate is number && data.vatRate >= 0 && data.vatRate <= 100
-        && data.documentDiscount is number && data.documentDiscount >= 0 && data.documentDiscount <= 1000000000
-        && data.withholdingTaxRate is number && (data.withholdingTaxRate == 0 || data.withholdingTaxRate == 3)
-        && isBoundedString(data.programTitle, 5000)
-        && isBoundedString(data.projectCode, 120)
-        && isBoundedString(data.clientPo, 220)
-        && isBoundedString(data.clientBranch, 120)
-        && isBoundedString(data.relatedQuotationId, 128)
-        && isBoundedString(data.relatedQuotationNo, 100)
-        && isBoundedString(data.relatedInvoiceNo, 100)
-        && isBoundedString(data.paymentMethod, 200)
-        && isBoundedString(data.paymentReference, 200)
-        && isBoundedString(data.clientCompany, 500)
-        && isBoundedString(data.clientAddress, 2000)
-        && isBoundedString(data.clientTaxId, 100)
-        && isBoundedString(data.contactName, 200)
-        && isBoundedString(data.contactPhone, 100)
-        && isBoundedString(data.contactEmail, 254)
-        && isBoundedString(data.issuerName, 200)
-        && isBoundedString(data.issuerPosition, 200)
-        && isBoundedString(data.issuerPhone, 100)
-        && isBoundedString(data.issuerEmail, 254)
-        && isBoundedString(data.paymentTerms, 20000)
-        && isBoundedString(data.notes, 20000)
-        && isBoundedString(data.optimaSignatoryName, 200)
-        && isBoundedString(data.optimaSignatoryPosition, 200)
-        && isBoundedString(data.clientSignatoryName, 200)
-        && isBoundedString(data.clientSignatoryPosition, 200)
-        && isBoundedString(data.signatureKey, 128)
-        && data.signatureScale is number && data.signatureScale >= 50 && data.signatureScale <= 300
-        && data.showDiscount is bool
-        && data.discountPresentation in ['PERCENT', 'PRICES']
-        && data.hiddenDiscountAmount in ['GROSS', 'NET']
-        && isValidItemsList(data.items)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function appUserAllFields() {
-      return [
-        'email', 'role', 'active', 'authProviderUid',
-        'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
-      ];
-    }
-
-    function appUserMutableFields() {
-      return [
-        'role', 'active', 'authProviderUid',
-        'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
-      ];
-    }
-
-    function isValidAppUser(data, emailId) {
-      return data.keys().hasAll(appUserAllFields())
-        && data.keys().hasOnly(appUserAllFields())
-        && data.email == emailId
-        && isCorporateEmail(data.email)
-        && data.role in ['ADMIN', 'USER']
-        && data.active is bool
-        && isBoundedString(data.authProviderUid, 128)
-        && isBoundedString(data.legacyUserId, 128)
-        && isBoundedString(data.inviteSentAt, 64)
-        && isBoundedString(data.updatedAt, 64)
-        && isBoundedString(data.updatedByEmail, 254);
-    }
-
-    function setupTokenAllFields() {
-      return [
-        'tokenHash', 'email', 'createdByEmail',
-        'createdAt', 'expiresAt', 'usedAt'
-      ];
-    }
-
-    function isValidSetupToken(data, tokenHash) {
-      return data.keys().hasAll(setupTokenAllFields())
-        && data.keys().hasOnly(setupTokenAllFields())
-        && data.tokenHash == tokenHash
-        && isValidTokenHash(data.tokenHash)
-        && isCorporateEmail(data.email)
-        && isBoundedString(data.createdByEmail, 254)
-        && isBoundedString(data.createdAt, 64)
-        && isBoundedString(data.expiresAt, 64)
-        && isBoundedString(data.usedAt, 64);
     }
 
     // --- Owner-Isolated Periodic Auto-Save Collection ---
     match /users/{userId}/autosaves/{draftId} {
-      allow get: if isOwner(userId)
+      function incoming() {
+        return request.resource.data;
+      }
+
+      function existing() {
+        return resource.data;
+      }
+
+      function isValidWorkspaceDraft(data) {
+        return data.keys().hasOnly([
+            'ownerId', 'createdAt',
+            'documentType', 'documentId', 'documentNo', 'documentStatus', 'lang',
+            'issueDate', 'validUntil', 'dueDate', 'paymentDate',
+            'currency', 'priceMode', 'vatRate', 'documentDiscount', 'withholdingTaxRate',
+            'programTitle', 'projectCode', 'clientPo', 'clientBranch',
+            'relatedQuotationId', 'relatedQuotationNo', 'relatedInvoiceNo',
+            'paymentMethod', 'paymentReference',
+            'clientCompany', 'clientAddress', 'clientTaxId',
+            'contactName', 'contactPhone', 'contactEmail',
+            'issuerName', 'issuerPosition', 'issuerPhone', 'issuerEmail',
+            'paymentTerms', 'notes',
+            'optimaSignatoryName', 'optimaSignatoryPosition',
+            'clientSignatoryName', 'clientSignatoryPosition',
+            'signatureKey', 'signatureScale',
+            'showDiscount', 'discountPresentation', 'hiddenDiscountAmount',
+            'items', 'updatedAt'
+          ])
+          && data.ownerId == request.auth.uid
+          && data.documentType in ['QUOTATION', 'INVOICE', 'RECEIPT']
+          && data.vatRate is number && data.vatRate >= 0 && data.vatRate <= 100
+          && data.signatureKey is string && data.signatureKey.size() <= 128
+          && data.signatureScale is number && data.signatureScale >= 50 && data.signatureScale <= 300
+          && data.items is list && data.items.size() <= 100
+          && (data.items.size() == 0 || data.items[0] is map)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get, delete: if request.auth != null
+        && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'password')
+        && request.auth.uid == userId
         && isValidId(userId)
         && isValidId(draftId)
         && (resource == null || resource.data.ownerId == request.auth.uid);
 
-      allow list: if isOwner(userId)
-        && isValidId(userId)
+      allow list: if request.auth != null
+        && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'password')
+        && request.auth.uid == userId
         && resource.data.ownerId == request.auth.uid;
 
-      allow create: if isOwner(userId)
+      allow create: if request.auth != null
+        && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'password')
+        && request.auth.uid == userId
         && isValidId(userId)
         && isValidId(draftId)
         && isValidWorkspaceDraft(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isOwner(userId)
+      allow update: if request.auth != null
+        && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'password')
+        && request.auth.uid == userId
         && isValidId(userId)
         && isValidId(draftId)
         && isValidWorkspaceDraft(incoming())
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(draftMutableFields());
-
-      allow delete: if isOwner(userId)
-        && isValidId(userId)
-        && isValidId(draftId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
+        && incoming().updatedAt == request.time;
     }
 
     // --- Durable Corporate User Directory (Super-Admin-Only Management) ---
     match /app_users/{emailId} {
-      // Super Admin can read any directory entry; verified users may read only their own entry on sign-in.
-      allow get: if isValidEmailDocId(emailId)
-        && (
-          isBootstrapAdmin()
-          || (
-            isVerifiedUser()
-            && 'email' in request.auth.token
-            && request.auth.token.email is string
-            && request.auth.token.email.lower() == emailId
-            && (resource == null || resource.data.email == request.auth.token.email.lower())
-          )
-        );
+      allow get: if isBootstrapAdmin()
+        || (request.auth != null && request.auth.token.email is string && request.auth.token.email.lower() == emailId);
 
       allow list: if isBootstrapAdmin();
 
       allow create: if isBootstrapAdmin()
-        && isValidEmailDocId(emailId)
-        && isValidAppUser(incoming(), emailId);
+        && request.resource.data.keys().hasOnly([
+          'email', 'role', 'active', 'authProviderUid',
+          'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
+        ])
+        && request.resource.data.email == emailId
+        && request.resource.data.email.matches('^[a-z0-9._%+\\-]+@optima-training\\.com$')
+        && request.resource.data.role in ['ADMIN', 'USER']
+        && request.resource.data.active is bool;
 
       allow update: if isBootstrapAdmin()
-        && isValidEmailDocId(emailId)
-        && isValidAppUser(incoming(), emailId)
-        && incoming().email == existing().email
-        && incoming().diff(existing()).affectedKeys().hasOnly(appUserMutableFields());
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.role in ['ADMIN', 'USER']
+        && request.resource.data.active is bool
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role', 'active', 'authProviderUid',
+          'legacyUserId', 'inviteSentAt', 'updatedAt', 'updatedByEmail'
+        ]);
 
-      // Only Super Admin can delete users, and cannot delete the Super Admin account itself.
-      allow delete: if isBootstrapAdmin()
-        && isValidEmailDocId(emailId)
-        && emailId != 'thanajirath@optima-training.com';
+      allow delete: if isBootstrapAdmin() && emailId != 'thanajirath@optima-training.com';
     }
 
     // --- Super-Admin-Issued Hashed One-Time Password Setup Tokens ---
@@ -333,19 +135,274 @@ service cloud.firestore {
       allow get, list: if isBootstrapAdmin();
 
       allow create: if isBootstrapAdmin()
-        && isValidTokenHash(tokenHash)
-        && isValidSetupToken(incoming(), tokenHash)
-        && incoming().usedAt == '';
+        && request.resource.data.keys().hasOnly([
+          'tokenHash', 'email', 'createdByEmail',
+          'createdAt', 'expiresAt', 'usedAt'
+        ])
+        && request.resource.data.tokenHash == tokenHash
+        && tokenHash.matches('^[a-f0-9]{64}$')
+        && request.resource.data.usedAt == '';
 
       allow update: if isBootstrapAdmin()
-        && isValidTokenHash(tokenHash)
-        && isValidSetupToken(incoming(), tokenHash)
-        && incoming().tokenHash == existing().tokenHash
-        && incoming().email == existing().email
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['usedAt']);
+        && request.resource.data.tokenHash == resource.data.tokenHash
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedAt']);
 
       allow delete: if false;
+    }
+
+    // --- Permanent Studio Store Metadata & Concurrency Lock ---
+    match /studio_meta/{metaId} {
+      allow get: if metaId == 'store' && isActiveStudioUser();
+      allow list: if false;
+
+      allow create: if metaId == 'store'
+        && isActiveStudioUser()
+        && request.resource.data.keys().hasOnly([
+          'format', 'revision', 'commitId', 'committedAt', 'verified',
+          'recoveryId', 'recoveryOwner', 'recoveryEmail', 'recoveryStartedAt'
+        ])
+        && request.resource.data.format == 'OPTIMA_FIRESTORE_V1'
+        && request.resource.data.revision is number && request.resource.data.revision >= 0;
+
+      allow update: if metaId == 'store'
+        && isActiveStudioUser()
+        && request.resource.data.format == resource.data.format
+        && request.resource.data.revision is number && request.resource.data.revision >= 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'revision', 'commitId', 'committedAt', 'verified',
+          'recoveryId', 'recoveryOwner', 'recoveryEmail', 'recoveryStartedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Permanent Business Documents (Quotations, Invoices, Receipts) ---
+    match /studio_documents/{docId} {
+      function isValidStudioDocument(data, docId) {
+        return data.keys().hasOnly([
+            'id', 'documentNo', 'documentType', 'clientCompany', 'issueDate',
+            'currency', 'totalMinor', 'status', 'revision', 'payload',
+            'createdById', 'createdByEmail', 'updatedById', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && data.id == docId
+          && data.documentNo is string && data.documentNo.size() >= 1 && data.documentNo.size() <= 100
+          && data.documentType in ['QUOTATION', 'INVOICE', 'RECEIPT']
+          && data.totalMinor is number
+          && data.revision is number && data.revision >= 1
+          && data.payload is string && data.payload.size() <= 550000;
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(docId)
+        && isValidStudioDocument(request.resource.data, docId);
+
+      allow update: if isActiveStudioUser()
+        && isValidStudioDocument(request.resource.data, docId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdById == resource.data.createdById
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'documentNo', 'documentType', 'clientCompany', 'issueDate',
+          'currency', 'totalMinor', 'status', 'revision', 'payload',
+          'updatedById', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Immutable Historical Document Revisions ---
+    match /studio_revisions/{revId} {
+      function isValidStudioRevision(data, revId) {
+        return data.keys().hasOnly([
+            'id', 'documentId', 'revision', 'payload',
+            'documentNo', 'status', 'createdAt', 'actorEmail'
+          ])
+          && data.id == revId
+          && data.revision is number && data.revision >= 1
+          && data.payload is string && data.payload.size() <= 550000;
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(revId)
+        && isValidStudioRevision(request.resource.data, revId);
+
+      allow update, delete: if false;
+    }
+
+    // --- Append-Only Activity & Audit Logs ---
+    match /studio_audit_logs/{logId} {
+      function isValidStudioAuditLog(data, logId) {
+        return data.keys().hasOnly([
+            'id', 'documentId', 'documentNo', 'action',
+            'actorId', 'actorEmail', 'details', 'createdAt'
+          ])
+          && data.id == logId
+          && data.action is string && data.action.size() >= 1 && data.action.size() <= 100
+          && data.details is string && data.details.size() <= 50000;
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(logId)
+        && isValidStudioAuditLog(request.resource.data, logId);
+
+      allow update, delete: if false;
+    }
+
+    // --- Document Numbering Sequences ---
+    match /studio_sequences/{seqId} {
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(seqId)
+        && request.resource.data.keys().hasOnly(['key', 'lastNumber', 'updatedAt'])
+        && request.resource.data.lastNumber is number && request.resource.data.lastNumber >= 0;
+
+      allow update: if isActiveStudioUser()
+        && request.resource.data.key == resource.data.key
+        && request.resource.data.lastNumber is number && request.resource.data.lastNumber >= 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastNumber', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Permanent 50 Tawi Withholding Tax Certificates (+ Bounded Parts) ---
+    match /studio_withholding/{whtId} {
+      function isValidStudioWithholding(data, whtId) {
+        return data.keys().hasOnly([
+            'id', 'revision', 'payload', 'partCount', 'payloadBytes',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.id == whtId
+          && data.revision is number && data.revision >= 1
+          && data.payload is string && data.payload.size() <= 660000
+          && data.partCount is number && data.partCount >= 0 && data.partCount <= 12;
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(whtId)
+        && isValidStudioWithholding(request.resource.data, whtId);
+
+      allow update: if isActiveStudioUser()
+        && isValidStudioWithholding(request.resource.data, whtId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'revision', 'payload', 'partCount', 'payloadBytes', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /parts/{partId} {
+        allow get, list, delete: if isActiveStudioUser();
+
+        allow create, update: if isActiveStudioUser()
+          && request.resource.data.keys().hasOnly(['index', 'data'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 660000
+          && existsAfter(/databases/$(database)/documents/studio_withholding/$(whtId));
+      }
+    }
+
+    // --- Non-RBAC User Profiles/Defaults & Shared Company Settings / Directory ---
+    match /studio_profiles/{profileId} {
+      function isValidStudioProfile(data, profileId) {
+        return data.keys().hasOnly(['email', 'scope', 'data', 'partCount', 'updatedAt'])
+          && data.email is string && data.email.size() >= 1 && data.email.size() <= 254
+          && (
+            (profileId == 'system_shared' && data.scope == 'SYSTEM')
+            || (data.scope == 'USER' && data.email == profileId)
+          )
+          && data.data is string && data.data.size() <= 660000
+          && data.partCount is number && data.partCount >= 0 && data.partCount <= 8;
+      }
+
+      function canWriteProfile(profileId) {
+        return isActiveStudioUser()
+          && (
+            profileId == 'system_shared'
+            || request.auth.token.email.lower() == 'thanajirath@optima-training.com'
+            || request.auth.token.email.lower() == profileId
+          );
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if canWriteProfile(profileId)
+        && isValidStudioProfile(request.resource.data, profileId);
+
+      allow update: if canWriteProfile(profileId)
+        && isValidStudioProfile(request.resource.data, profileId)
+        && (profileId == 'system_shared' || request.resource.data.email == resource.data.email)
+        && request.resource.data.scope == resource.data.scope
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'data', 'partCount', 'updatedAt']);
+
+      allow delete: if isBootstrapAdmin() && profileId != 'thanajirath@optima-training.com';
+
+      match /parts/{partId} {
+        allow get, list: if isActiveStudioUser();
+
+        allow create, update: if canWriteProfile(profileId)
+          && request.resource.data.keys().hasOnly(['index', 'data'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 660000
+          && existsAfter(/databases/$(database)/documents/studio_profiles/$(profileId));
+
+        allow delete: if canWriteProfile(profileId);
+      }
+    }
+
+    // --- Uploaded Digital Signature Images (+ Bounded Base64 Chunks) ---
+    match /studio_signatures/{sigId} {
+      function isValidStudioSignature(data, sigId) {
+        return data.keys().hasOnly(['id', 'contentType', 'byteLength', 'partCount', 'uploadedBy', 'createdAt'])
+          && data.id == sigId
+          && data.contentType in ['image/png', 'image/jpeg', 'image/webp']
+          && data.byteLength is number && data.byteLength >= 1 && data.byteLength <= 1572864
+          && data.partCount is number && data.partCount >= 1 && data.partCount <= 8;
+      }
+
+      allow get, list: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidStudioSignature(request.resource.data, sigId);
+
+      allow update, delete: if false;
+
+      match /parts/{partId} {
+        allow get, list: if isActiveStudioUser();
+
+        allow create: if isActiveStudioUser()
+          && request.resource.data.keys().hasOnly(['index', 'data'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 660000
+          && existsAfter(/databases/$(database)/documents/studio_signatures/$(sigId));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Queued Background View Audit Events ---
+    match /studio_view_audits/{auditId} {
+      allow get, list, delete: if isActiveStudioUser();
+
+      allow create: if isActiveStudioUser()
+        && isValidId(auditId)
+        && request.resource.data.keys().hasOnly([
+          'id', 'documentId', 'documentNo', 'action',
+          'actorId', 'actorEmail', 'details', 'createdAt'
+        ])
+        && request.resource.data.id == auditId
+        && request.resource.data.details is string && request.resource.data.details.size() <= 50000;
+
+      allow update: if false;
     }
   }
 }

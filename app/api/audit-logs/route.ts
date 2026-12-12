@@ -4,6 +4,7 @@ import { activityPredicate } from "../../../lib/activity-filter";
 import { desc } from "../../../db/query";
 import { getDb } from "../../../db";
 import { auditLogs } from "../../../db/schema";
+import { isPropagatedFirestoreError } from "../../../lib/firestore-records";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ async function handleGET(request: Request) {
       .offset(offset);
     return Response.json({ logs: rows }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     console.error("audit api", error);
     return Response.json({ error: "ไม่สามารถโหลดประวัติการใช้งานได้" }, { status: 500 });
   }

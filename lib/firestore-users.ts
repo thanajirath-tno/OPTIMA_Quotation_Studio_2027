@@ -33,8 +33,16 @@ interface FirestoreRestConfig {
 }
 
 let cachedConfig: FirestoreRestConfig | null | undefined;
+let testConfigOverride: FirestoreRestConfig | null | undefined;
+
+export function setFirestoreUsersConfigForTests(
+  config: FirestoreRestConfig | null | undefined,
+): void {
+  testConfigOverride = config;
+}
 
 function getFirestoreRestConfig(): FirestoreRestConfig | null {
+  if (testConfigOverride !== undefined) return testConfigOverride;
   if (process.env.OPTIMA_TRUST_OAI_HEADERS === "1" || isUsingTestAuthProvider()) return null;
   if (cachedConfig !== undefined) return cachedConfig;
 

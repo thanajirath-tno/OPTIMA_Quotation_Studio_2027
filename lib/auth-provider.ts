@@ -17,7 +17,12 @@ export type ProviderSignInResult =
     }
   | {
       ok: false;
-      code: "NOT_CONFIGURED" | "INVALID_CREDENTIALS" | "PROVIDER_UNAVAILABLE";
+      code:
+        | "NOT_CONFIGURED"
+        | "INVALID_CREDENTIALS"
+        | "EMAIL_PASSWORD_DISABLED"
+        | "RATE_LIMITED"
+        | "PROVIDER_UNAVAILABLE";
     };
 
 export type ProviderResetVerifyResult =
@@ -43,7 +48,15 @@ export type ProviderInviteResult =
     };
 
 export type ProviderPasswordSetupResult =
-  | { ok: true; email: string; uid?: string; created: boolean }
+  | {
+      ok: true;
+      email: string;
+      uid?: string;
+      created: boolean;
+      idToken?: string;
+      refreshToken?: string;
+      expiresInSec?: number;
+    }
   | {
       ok: false;
       code:
@@ -65,6 +78,7 @@ export interface AuthProviderAdapter {
     email: string,
     newPassword: string,
     continueUrl?: string,
+    options?: { createOnly?: boolean },
   ): Promise<ProviderPasswordSetupResult>;
 }
 
@@ -77,6 +91,7 @@ const IDENTITY_TOOLKIT_BASE = "https://identitytoolkit.googleapis.com/v1";
 
 let jwksCache: { keys: ProviderJwk[]; expiresAt: number } | undefined;
 let jwksInFlight: Promise<ProviderJwk[]> | undefined;
+let testJwksOverride: { projectId: string; keys: ProviderJwk[] } | null = null;
 let adminTokenCache: { value: string; expiresAt: number } | undefined;
 let bundledFirebaseCache: BundledFirebaseConfig | undefined;
 let testAdapter: AuthProviderAdapter | null = null;
@@ -157,6 +172,12 @@ export function setAuthProviderForTests(adapter: AuthProviderAdapter | null) {
   testAdapter = adapter;
 }
 
+export function setVerifyIdTokenJwksForTests(
+  override: { projectId: string; keys: ProviderJwk[] } | null,
+) {
+  testJwksOverride = override;
+}
+
 export function isUsingTestAuthProvider(): boolean {
   return testAdapter !== null;
 }
@@ -165,10 +186,10 @@ function decodeBase64UrlJson(segment: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
-async function fetchGoogleSecureTokenJwks(): Promise<ProviderJwk[]> {
-  if (jwksCache && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
-  if (jwksInFlight) return jwksInFlight;
-  jwksInFlight = (async () => {
+async function fetchGoogleSecureTokenJwks(forceRefresh = false): Promise<ProviderJwk[]> {
+  if (!forceRefresh && jwksCache && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
+  if (!forceRefresh && jwksInFlight) return jwksInFlight;
+  const fetchPromise = (async () => {
     const response = await fetch(SECURETOKEN_JWKS_URL, {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
@@ -183,10 +204,13 @@ async function fetchGoogleSecureTokenJwks(): Promise<ProviderJwk[]> {
     jwksCache = { keys: data.keys, expiresAt: Date.now() + ttlSeconds * 1000 };
     return data.keys;
   })();
+  jwksInFlight = fetchPromise;
   try {
-    return await jwksInFlight;
+    return await fetchPromise;
   } finally {
-    jwksInFlight = undefined;
+    if (jwksInFlight === fetchPromise) {
+      jwksInFlight = undefined;
+    }
   }
 }
 
@@ -223,9 +247,9 @@ export function verifyFirebaseIdTokenWithKeys(
       !Number.isSafeInteger(exp) ||
       !Number.isSafeInteger(iat) ||
       !Number.isSafeInteger(authTime) ||
-      exp < nowSec - 30 ||
-      iat > nowSec + 30 ||
-      authTime > nowSec + 30 ||
+      exp < nowSec - 300 ||
+      iat > nowSec + 300 ||
+      authTime > nowSec + 300 ||
       exp <= iat ||
       !sub ||
       !isValidEmailFormat(email)
@@ -257,12 +281,23 @@ export function verifyFirebaseIdTokenWithKeys(
 export async function verifyFirebaseIdToken(
   token: string,
 ): Promise<{ uid: string; email: string; emailVerified: boolean; displayName: string; authTime: number } | null> {
-  if (!token || isUsingTestAuthProvider()) return null;
+  if (!token) return null;
+  if (testJwksOverride) {
+    return verifyFirebaseIdTokenWithKeys(
+      token,
+      testJwksOverride.projectId,
+      testJwksOverride.keys,
+    );
+  }
+  if (isUsingTestAuthProvider()) return null;
   const cfg = getAuthProviderConfig();
   if (!cfg.configured || !cfg.projectId) return null;
   try {
     const keys = await fetchGoogleSecureTokenJwks();
-    return verifyFirebaseIdTokenWithKeys(token, cfg.projectId, keys);
+    const first = verifyFirebaseIdTokenWithKeys(token, cfg.projectId, keys);
+    if (first) return first;
+    const freshKeys = await fetchGoogleSecureTokenJwks(true);
+    return verifyFirebaseIdTokenWithKeys(token, cfg.projectId, freshKeys);
   } catch {
     return null;
   }
@@ -375,8 +410,15 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
       };
       if (!res.ok || !data.idToken) {
         const msg = data.error?.message ?? "";
+        console.warn("OPTIMA_AUTH_SIGNIN_REJECTED", { status: res.status, code: msg || "UNKNOWN" });
+        if (/TOO_MANY_ATTEMPTS_TRY_LATER/.test(msg)) {
+          return { ok: false, code: "RATE_LIMITED" };
+        }
+        if (/OPERATION_NOT_ALLOWED|CONFIGURATION_NOT_FOUND/.test(msg)) {
+          return { ok: false, code: "EMAIL_PASSWORD_DISABLED" };
+        }
         if (
-          /INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|USER_DISABLED|TOO_MANY_ATTEMPTS_TRY_LATER/.test(
+          /INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|USER_DISABLED/.test(
             msg,
           )
         ) {
@@ -384,10 +426,18 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
         }
         return { ok: false, code: "PROVIDER_UNAVAILABLE" };
       }
-      const keys = await fetchGoogleSecureTokenJwks();
-      const verified = verifyFirebaseIdTokenWithKeys(data.idToken, cfg.projectId, keys);
+      let keys = await fetchGoogleSecureTokenJwks();
+      let verified = verifyFirebaseIdTokenWithKeys(data.idToken, cfg.projectId, keys);
+      if (!verified) {
+        keys = await fetchGoogleSecureTokenJwks(true);
+        verified = verifyFirebaseIdTokenWithKeys(data.idToken, cfg.projectId, keys);
+      }
       if (!verified || verified.email !== normalizeEmailAddress(email)) {
-        return { ok: false, code: "INVALID_CREDENTIALS" };
+        console.warn("OPTIMA_AUTH_TOKEN_VERIFY_FAILED", {
+          verified: Boolean(verified),
+          projectId: cfg.projectId,
+        });
+        return { ok: false, code: "PROVIDER_UNAVAILABLE" };
       }
       const parsedExpires = Number.parseInt(data.expiresIn ?? "3600", 10);
       const expiresInSec =
@@ -415,12 +465,13 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
   async sendPasswordResetLink(email, continueUrl) {
     const cfg = getAuthProviderConfig();
     if (!cfg.configured) return { ok: false, code: "NOT_CONFIGURED" };
-    try {
+    const normalized = normalizeEmailAddress(email);
+    const dispatchReset = async (url?: string) => {
       const payload: Record<string, string> = {
         requestType: "PASSWORD_RESET",
-        email: normalizeEmailAddress(email),
+        email: normalized,
       };
-      if (continueUrl) payload.continueUrl = continueUrl;
+      if (url) payload.continueUrl = url;
       const res = await fetch(
         `${IDENTITY_TOOLKIT_BASE}/accounts:sendOobCode?key=${encodeURIComponent(cfg.apiKey)}`,
         {
@@ -431,9 +482,18 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
           signal: AbortSignal.timeout(10_000),
         },
       );
-      if (res.ok) return { ok: true };
+      if (res.ok) return { ok: true as const };
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      return { ok: false, code: data.error?.message ?? "PROVIDER_UNAVAILABLE" };
+      return { ok: false as const, code: data.error?.message ?? "PROVIDER_UNAVAILABLE" };
+    };
+    try {
+      const first = await dispatchReset(continueUrl);
+      if (first.ok) return first;
+      if (continueUrl && /UNAUTHORIZED_DOMAIN|INVALID_CONTINUE_URI/i.test(first.code ?? "")) {
+        console.warn("OPTIMA_RESET_CONTINUE_URL_FALLBACK", { code: first.code });
+        return await dispatchReset(undefined);
+      }
+      return first;
     } catch {
       return { ok: false, code: "PROVIDER_UNAVAILABLE" };
     }
@@ -585,7 +645,7 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
     }
   },
 
-  async provisionOrSetUserPassword(email, newPassword, continueUrl) {
+  async provisionOrSetUserPassword(email, newPassword, continueUrl, options) {
     const cfg = getAuthProviderConfig();
     if (!cfg.configured) return { ok: false, code: "NOT_CONFIGURED" };
     const normalized = normalizeEmailAddress(email);
@@ -613,6 +673,10 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
         const existingUid = lookupData.users?.[0]?.localId;
 
         if (existingUid) {
+          if (options?.createOnly) {
+            await this.sendPasswordResetLink(normalized, continueUrl);
+            return { ok: false, code: "ACCOUNT_ALREADY_EXISTS_RESET_SENT" };
+          }
           const updateRes = await fetch(
             `${IDENTITY_TOOLKIT_BASE}/projects/${encodeURIComponent(cfg.projectId)}/accounts:update`,
             {
@@ -695,10 +759,28 @@ const googleIdentityPlatformAdapter: AuthProviderAdapter = {
       );
       const signUpData = (await signUpRes.json().catch(() => ({}))) as {
         localId?: string;
+        idToken?: string;
+        refreshToken?: string;
+        expiresIn?: string;
         error?: { message?: string };
       };
       if (signUpRes.ok && signUpData.localId) {
-        return { ok: true, email: normalized, uid: signUpData.localId, created: true };
+        const parsedExpires = Number.parseInt(signUpData.expiresIn ?? "3600", 10);
+        const expiresInSec =
+          Number.isFinite(parsedExpires) && parsedExpires > 60 ? parsedExpires : 3600;
+        return {
+          ok: true,
+          email: normalized,
+          uid: signUpData.localId,
+          created: true,
+          ...(typeof signUpData.idToken === "string" && signUpData.idToken.trim()
+            ? { idToken: signUpData.idToken.trim() }
+            : {}),
+          ...(typeof signUpData.refreshToken === "string" && signUpData.refreshToken.trim()
+            ? { refreshToken: signUpData.refreshToken.trim() }
+            : {}),
+          expiresInSec,
+        };
       }
       const msg = signUpData.error?.message ?? "";
       if (/WEAK_PASSWORD/.test(msg)) {

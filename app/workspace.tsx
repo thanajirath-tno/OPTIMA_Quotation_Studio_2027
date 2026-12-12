@@ -5,7 +5,7 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
 import { Archive, ArrowDown, ArrowRight, ArrowUp, Calculator, Check, Cloud, Copy, Download, FileText, History, LogOut, Plus, Printer, RotateCcw, Save, Search, Settings, Trash2 } from "lucide-react";
 import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { getFirebaseAuthClient, testFirestoreConnection } from "../lib/firebase-client";
-import { deleteDraftFromFirestore, draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
+import { classifyAutoSaveError, deleteDraftFromFirestore, draftContentFingerprint, draftDocIdFor, formatAutoSaveTimeBangkok, loadDraftFromFirestore, sanitizeDraftForFirestore, saveDraftToFirestore } from "../lib/firestore-autosave";
 import { calculateLineGross, calculateLineAmount, reverseDiscountPercent, roundMoney, calculatePricing, isComplimentary, complimentaryLabel, type PricingSummary } from "../lib/pricing";
 import { composeDocumentNumber, documentNumberSuffix, documentPrefix, documentYearMonth, validDocumentNumber } from "../lib/document-number";
 import {CompactItem, EditorNavigation, FoldSection, type EditorStage} from "./workspace-ui";
@@ -474,6 +474,8 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   const logFilterQuery=new URLSearchParams(Object.entries(logFilters).filter(([,v])=>v)).toString();
   const [logOffset, setLogOffset] = useState(0);
   const [printOptionsOpen, setPrintOptionsOpen] = useState(false);
+  const [pdfGenerating, setPdfGenerating] = useState<"fit" | "paginate" | null>(null);
+  const signingOutRef = useRef(false);
   const [payment, setPayment] = useState<{documentId:string; summary:PaymentSummary} | null>(null);
   const [paymentErrorState, setPaymentErrorState] = useState<{documentId:string; message:string} | null>(null);
   const paymentError = state.id && paymentErrorState?.documentId === state.id ? paymentErrorState.message : "";
@@ -586,6 +588,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   // --- Periodic Firestore Auto-Save ---
   const [firestoreUid, setFirestoreUid] = useState<string | null>(null);
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [autoSaveErrorReason, setAutoSaveErrorReason] = useState<string>("");
   const [autoSaveFeedback, setAutoSaveFeedback] = useState<"hidden" | "saving" | "completed">("hidden");
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [autoSaveMode, setAutoSaveMode] = useState<"firestore" | "local" | null>(null);
@@ -593,12 +596,22 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
   const firestoreFingerprintRef = useRef<Record<string, string>>({});
   const autoSaveInFlightRef = useRef(false);
   const hydratedRemoteDraftsRef = useRef<Set<string>>(new Set());
+  const hydrationInFlightRef = useRef<Record<string, Promise<void>>>({});
   const autoSaveFeedbackTimerRef = useRef<number | null>(null);
+  const autoSaveRetryTimerRef = useRef<number | null>(null);
+  const autoSaveRetryCountRef = useRef(0);
 
   const clearAutoSaveFeedbackTimer = useCallback(() => {
     if (autoSaveFeedbackTimerRef.current !== null) {
       window.clearTimeout(autoSaveFeedbackTimerRef.current);
       autoSaveFeedbackTimerRef.current = null;
+    }
+  }, []);
+
+  const clearAutoSaveRetryTimer = useCallback(() => {
+    if (autoSaveRetryTimerRef.current !== null) {
+      window.clearTimeout(autoSaveRetryTimerRef.current);
+      autoSaveRetryTimerRef.current = null;
     }
   }, []);
 
@@ -611,7 +624,10 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     }, 2_400);
   }, [clearAutoSaveFeedbackTimer]);
 
-  useEffect(() => clearAutoSaveFeedbackTimer, [clearAutoSaveFeedbackTimer]);
+  useEffect(() => () => {
+    clearAutoSaveFeedbackTimer();
+    clearAutoSaveRetryTimer();
+  }, [clearAutoSaveFeedbackTimer, clearAutoSaveRetryTimer]);
 
   useEffect(() => {
     void testFirestoreConnection();
@@ -639,7 +655,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     const cacheKey = `${firestoreUid}:${draftId}`;
     if (hydratedRemoteDraftsRef.current.has(cacheKey)) return;
     let active = true;
-    void loadDraftFromFirestore(firestoreUid, draftId)
+    const loadPromise = loadDraftFromFirestore(firestoreUid, draftId)
       .then((loaded) => {
         firestoreExistsRef.current[draftId] = loaded.exists;
         if (!active) return;
@@ -650,6 +666,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           setLastSavedAt(loaded.updatedAtMs);
           setAutoSaveMode("firestore");
           setAutoSaveStatus("saved");
+          setAutoSaveErrorReason("");
         }
         const current = activeDocument.current;
         const isBlankNewDraft =
@@ -680,14 +697,23 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       })
       .catch(() => {
         // Error already logged with structured context via handleFirestoreError.
+        if (active) hydratedRemoteDraftsRef.current.add(cacheKey);
+      })
+      .finally(() => {
+        if (hydrationInFlightRef.current[cacheKey] === loadPromise) {
+          delete hydrationInFlightRef.current[cacheKey];
+        }
       });
+    hydrationInFlightRef.current[cacheKey] = loadPromise;
     return () => {
       active = false;
     };
   }, [firestoreUid, view, state.documentType, state.id, state.historyVersion, state.cancelled]);
 
+  const persistAutoSaveRef = useRef<(snapshot: State, options?: { force?: boolean }) => Promise<void>>(async () => {});
+
   const persistAutoSave = useCallback(
-    async (snapshot: State) => {
+    async (snapshot: State, options?: { force?: boolean }) => {
       if (
         snapshot.historyVersion ||
         snapshot.cancelled ||
@@ -700,11 +726,14 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       const draftId = draftDocIdFor(snapshot.documentType, snapshot.id);
       const sanitized = sanitizeDraftForFirestore(snapshot);
       const fingerprint = draftContentFingerprint(sanitized);
-      if (firestoreFingerprintRef.current[draftId] === fingerprint) return;
+      if (!options?.force && firestoreFingerprintRef.current[draftId] === fingerprint) return;
 
       if (!firestoreUid) {
+        clearAutoSaveRetryTimer();
+        autoSaveRetryCountRef.current = 0;
         firestoreFingerprintRef.current[draftId] = fingerprint;
         clearAutoSaveFeedbackTimer();
+        setAutoSaveErrorReason("");
         setAutoSaveStatus("saving");
         setAutoSaveFeedback("saving");
         autoSaveFeedbackTimerRef.current = window.setTimeout(() => {
@@ -717,7 +746,19 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
         return;
       }
 
+      const cacheKey = `${firestoreUid}:${draftId}`;
+      const pendingHydration = hydrationInFlightRef.current[cacheKey];
+      if (pendingHydration) {
+        await Promise.race([
+          pendingHydration,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2_000)),
+        ]);
+        if (leaving.current || saveInFlight.current || autoSaveInFlightRef.current) return;
+        if (!options?.force && firestoreFingerprintRef.current[draftId] === fingerprint) return;
+      }
+
       autoSaveInFlightRef.current = true;
+      clearAutoSaveRetryTimer();
       clearAutoSaveFeedbackTimer();
       setAutoSaveStatus("saving");
       setAutoSaveFeedback("saving");
@@ -730,19 +771,53 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
         );
         firestoreExistsRef.current[draftId] = result.existsOnServer;
         firestoreFingerprintRef.current[draftId] = result.fingerprint;
+        autoSaveRetryCountRef.current = 0;
         setLastSavedAt(result.savedAtMs);
         setAutoSaveMode("firestore");
+        setAutoSaveErrorReason("");
         setAutoSaveStatus("saved");
         flashAutoSaveCompleted();
-      } catch {
+      } catch (error) {
+        const diagnosis = classifyAutoSaveError(error, snapshot.lang);
+        setAutoSaveErrorReason(diagnosis.message);
         setAutoSaveStatus("error");
         setAutoSaveFeedback("hidden");
+        const retryDelaysMs = [10_000, 30_000, 60_000];
+        if (diagnosis.retryable && autoSaveRetryCountRef.current < retryDelaysMs.length) {
+          const delay = retryDelaysMs[autoSaveRetryCountRef.current++];
+          autoSaveRetryTimerRef.current = window.setTimeout(() => {
+            autoSaveRetryTimerRef.current = null;
+            void persistAutoSaveRef.current(activeDocument.current, { force: true });
+          }, delay);
+        }
       } finally {
         autoSaveInFlightRef.current = false;
       }
     },
-    [firestoreUid, clearAutoSaveFeedbackTimer, flashAutoSaveCompleted],
+    [firestoreUid, clearAutoSaveFeedbackTimer, clearAutoSaveRetryTimer, flashAutoSaveCompleted],
   );
+
+  useEffect(() => {
+    persistAutoSaveRef.current = persistAutoSave;
+  }, [persistAutoSave]);
+
+  const retryAutoSave = useCallback(() => {
+    clearAutoSaveRetryTimer();
+    autoSaveRetryCountRef.current = 0;
+    setAutoSaveErrorReason("");
+    void persistAutoSave(activeDocument.current, { force: true });
+  }, [clearAutoSaveRetryTimer, persistAutoSave]);
+
+  useEffect(() => {
+    if (view !== "builder" || state.historyVersion || state.cancelled) return;
+    const handleOnline = () => {
+      if (autoSaveStatus === "error") {
+        retryAutoSave();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [view, state.historyVersion, state.cancelled, autoSaveStatus, retryAutoSave]);
 
   const autoSaveEditVersionRef = useRef(0);
   const autoSaveLastAttemptVersionRef = useRef(0);
@@ -823,8 +898,106 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     return () => { window.removeEventListener("afterprint", cleanup); cleanup(); };
   }, []);
 
+  async function resolvePdfSignatureDataUrl(doc: State): Promise<string> {
+    const raw = doc.signatureDataUrl?.trim() || "";
+    if (!raw || !raw.startsWith("data:image/")) return "";
+    if (/^data:image\/(png|jpeg|jpg);base64,/i.test(raw)) return raw;
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Signature decode failed"));
+        img.src = raw;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, img.naturalWidth || img.width);
+      canvas.height = Math.max(1, img.naturalHeight || img.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      ctx.drawImage(img, 0, 0);
+      return canvas.toDataURL("image/png");
+    } catch {
+      return "";
+    }
+  }
+
+  function buildDocumentFilename(doc: State): string {
+    const filenameParts = [
+      (doc.documentNo || typeLabel(doc.documentType, copy[doc.lang])).trim(),
+      doc.clientCompany.trim(),
+    ].filter(Boolean);
+    const safeTitle = filenameParts
+      .join(" - ")
+      .replace(/[\\/:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    return safeTitle || `${doc.documentType || "OPTIMA-Document"}`;
+  }
+
+  async function downloadDocumentPdf(mode: "fit" | "paginate") {
+    if (pdfGenerating || readingSignature) return;
+    const doc = activeDocument.current;
+    setPdfGenerating(mode);
+    setStatus("");
+    try {
+      const signatureDataUrl = await resolvePdfSignatureDataUrl(doc);
+      const response = await fetchWithAuth("/api/documents/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          document: {
+            ...doc,
+            companySnapshot: doc.companySnapshot ?? companySettings,
+            signatureDataUrl,
+          },
+        }),
+      });
+      if (!response.ok) {
+        const data = await parseApiBody<{ error?: string }>(response);
+        throw new Error(
+          data.error ||
+            (doc.lang === "th"
+              ? "สร้างไฟล์ PDF ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
+              : "Unable to generate PDF. Please try again."),
+        );
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${buildDocumentFilename(doc)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setPrintOptionsOpen(false);
+      setStatus(
+        doc.lang === "th"
+          ? "ดาวน์โหลดไฟล์ PDF เรียบร้อยแล้ว"
+          : "PDF downloaded successfully.",
+      );
+    } catch (error) {
+      setStatus(
+        error instanceof Error
+          ? error.message
+          : doc.lang === "th"
+            ? "สร้างไฟล์ PDF ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
+            : "Unable to generate PDF. Please try again.",
+      );
+    } finally {
+      setPdfGenerating(null);
+    }
+  }
+
   async function printDocument(mode: "fit" | "paginate") {
-    if(printPreparing.current||readingSignature)return;
+    if(printPreparing.current||readingSignature||pdfGenerating)return;
+    const inIframe = typeof window !== "undefined" && window.self !== window.top;
+    if (inIframe) {
+      await downloadDocumentPdf(mode);
+      return;
+    }
     printPreparing.current=true;
     setStatus("");
     const generation=documentRequest.current, fingerprint=stateFingerprint(activeDocument.current);
@@ -834,25 +1007,21 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     if(generation!==documentRequest.current || fingerprint!==stateFingerprint(activeDocument.current))return;
     const root = document.documentElement;
     const paper = document.querySelector<HTMLElement>(".paper");
-    if (!paper) return;
+    if (!paper) {
+      await downloadDocumentPdf(mode);
+      return;
+    }
     const screenScale = Number.parseFloat(getComputedStyle(paper).zoom || paper.style.zoom || "1") || 1;
     const contentHeight = Math.max(A4_HEIGHT_PX, paper.scrollHeight ?? 0, (paper.getBoundingClientRect().height ?? 0) / screenScale);
     const fitScale = Math.min(1, (A4_HEIGHT_PX - 8) / contentHeight);
     if (mode === "fit" && 10.5 * fitScale < 7) { setStatus(state.lang === "th" ? "เนื้อหามากเกินไปสำหรับหน้าเดียวที่อ่านได้ กรุณาเลือกหลายหน้า" : "Too much content for a readable single page. Choose the multiple-page layout."); return; }
     root.dataset.pdfMode = mode;
     root.style.setProperty("--pdf-fit-scale", String(fitScale));
-    // CSS zoom also reduces the physical page width. Compensate for that only
-    // in fit mode so the finished PDF still uses the full A4 width and keeps
-    // the intended 8 mm / 10 mm physical page padding.
     root.style.setProperty("--pdf-fit-width", `${210 / fitScale}mm`);
     root.style.setProperty("--pdf-fit-padding-x", `${8 / fitScale}mm`);
     root.style.setProperty("--pdf-fit-padding-y", `${10 / fitScale}mm`);
     if (printBaseTitle.current === null) printBaseTitle.current = document.title;
-    const filenameParts = [
-      (activeDocument.current.documentNo || typeLabel(activeDocument.current.documentType, copy[activeDocument.current.lang])).trim(),
-      activeDocument.current.clientCompany.trim(),
-    ].filter(Boolean);
-    const safeTitle = filenameParts.join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+    const safeTitle = buildDocumentFilename(activeDocument.current);
     if (safeTitle) document.title = safeTitle;
 
     setPrintOptionsOpen(false);
@@ -972,28 +1141,36 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
       };
       if (!attempt.submitted && next.signatureDataUrl) {
         const { response, data } = await postApiJson<{error?:string;key?:string}>("/api/signatures", {dataUrl:next.signatureDataUrl});
-        if (!response.ok && response.status < 500 && ![408,429].includes(response.status)) {
-          saveAttempts.current.delete(key);
+        if (!response.ok) {
+          const ambiguous = [408, 429, 502, 504].includes(response.status);
+          if (!ambiguous) saveAttempts.current.delete(key);
           if (response.status === 401) {
-            throw new Error(th ? "เซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please sign out and sign in again to save (your draft is preserved).");
+            throw new Error(th ? "เซสชันหมดอายุ กรุณารีเฟรชหน้าหรือออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please refresh or sign in again to save (your draft is preserved).");
           }
           throw new Error(data.error ?? (th ? "อัปโหลดลายเซ็นไม่สำเร็จ" : "Signature upload failed."));
         }
-        if (!response.ok || !data.key) throw new Error("Signature upload could not be confirmed.");
+        if (!data.key) {
+          saveAttempts.current.delete(key);
+          throw new Error(th ? "อัปโหลดลายเซ็นไม่สำเร็จ" : "Signature upload could not be confirmed.");
+        }
         next = { ...next, signatureKey: data.key, signatureDataUrl: "" };
       }
-      // Retain the exact payload and request ID even if the network drops after
-      // committing, or the user edits the draft before confirming the result.
+      // Retain the exact payload and request ID only for ambiguous network/timeout
+      // outcomes so definite server errors surface directly without trapping retries.
       attempt.submitted = next;
       const {response,data} = await postApiJson<{ error?: string; id: string; documentNo: string; documentStatus: DocumentStatus; relatedQuotationNo: string; revision: number; payload?: Partial<State>; warnings?: string[] }>("/api/documents", { requestId: attempt.requestId, id: next.id, revision: next.revision ?? 1, documentNo: next.documentNo, documentType: next.documentType, documentStatus: next.documentStatus, clientCompany: next.clientCompany, issueDate: next.issueDate, currency: next.currency, payload: next });
       if (!response.ok) {
-        if (response.status < 500 && ![408,429].includes(response.status)) saveAttempts.current.delete(key);
+        const ambiguous = [408, 429, 502, 504].includes(response.status);
+        if (!ambiguous) saveAttempts.current.delete(key);
         if (response.status === 401) {
-          throw new Error(th ? "เซสชันหมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please sign out and sign in again to save (your draft is preserved).");
+          throw new Error(th ? "เซสชันหมดอายุ กรุณารีเฟรชหน้าหรือออกจากระบบแล้วเข้าสู่ระบบใหม่เพื่อบันทึกเอกสาร (ข้อมูลร่างยังอยู่)" : "Your session has expired. Please refresh or sign in again to save (your draft is preserved).");
         }
         throw new Error(data.error ?? t.saveError);
       }
-      if (!data.id || !data.documentNo || !Number.isSafeInteger(data.revision)) throw new Error(t.saveError);
+      if (!data.id || !data.documentNo || !Number.isSafeInteger(data.revision)) {
+        saveAttempts.current.delete(key);
+        throw new Error(t.saveError);
+      }
       const saved = normalizeState({ ...(data.payload ?? next), id: data.id, revision: data.revision, documentNo: data.documentNo, documentStatus: data.documentStatus, relatedQuotationNo: data.relatedQuotationNo, signatureKey: next.signatureKey, signatureDataUrl: "" });
       const fingerprint = stateFingerprint(original);
       const hasNewEdits = stateFingerprint(activeDocument.current) !== fingerprint;
@@ -1384,21 +1561,38 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
     setState(normalizeState({ ...row.payload, id: currentVersion.id, revision: row.revision, documentStatus: row.status as DocumentStatus, historyVersion: true }));
   }
   function signOut(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (saving || hasPendingDrafts() && !window.confirm(state.lang === "th" ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้" : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.")) {event.preventDefault();return;}
-    // Only the calculator session is reset. Document and legacy recovery copies remain.
-    leaving.current = true;
-    try {window.sessionStorage.removeItem(storageKey + ":pricing");} catch { /* Do not delete any document storage. */ }
-    if (typeof window !== "undefined" && window.self !== window.top) {
+    const inIframe = typeof window !== "undefined" && window.self !== window.top;
+    if (
+      !inIframe &&
+      (saving ||
+        (hasPendingDrafts() &&
+          !window.confirm(
+            state.lang === "th"
+              ? "มีฉบับร่างที่ยังไม่บันทึก ต้องการออกจากระบบหรือไม่? ระบบจะเก็บสำเนากู้คืนของบัญชีนี้ไว้"
+              : "There are unsaved drafts. Sign out? Account recovery copies will be preserved.",
+          )))
+    ) {
       event.preventDefault();
-      void Promise.race([
-        firebaseSignOut(getFirebaseAuthClient()).catch(() => {}),
-        new Promise((resolve) => window.setTimeout(resolve, 1200)),
-      ]).finally(() => {
-        window.location.assign(signOutPath);
-      });
       return;
     }
-    void firebaseSignOut(getFirebaseAuthClient()).catch(() => {});
+    event.preventDefault();
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    leaving.current = true;
+    try {window.sessionStorage.removeItem(storageKey + ":pricing");} catch { /* Do not delete any document storage. */ }
+    void Promise.allSettled([
+      fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => {}),
+      Promise.race([
+        firebaseSignOut(getFirebaseAuthClient()).catch(() => {}),
+        new Promise((resolve) => window.setTimeout(resolve, 1500)),
+      ]),
+    ]).finally(() => {
+      window.location.replace(signOutPath);
+    });
   }
   async function downloadCsvExport(event: React.MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -1461,13 +1655,18 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
                   role="status"
                   aria-live="polite"
                   title={
-                    autoSaveMode === "firestore"
-                      ? state.lang === "th"
-                        ? "บันทึกอัตโนมัติไปยัง Firestore (เวลาประเทศไทย)"
-                        : "Auto-saved to Firestore (Asia/Bangkok)"
-                      : state.lang === "th"
-                        ? "บันทึกฉบับร่างอัตโนมัติ (เวลาประเทศไทย)"
-                        : "Auto-saved draft (Asia/Bangkok)"
+                    autoSaveStatus === "error"
+                      ? autoSaveErrorReason ||
+                        (state.lang === "th"
+                          ? "บันทึกอัตโนมัติคลาวด์ขัดข้องชั่วคราว — ฉบับร่างยังถูกสำรองไว้ในเบราว์เซอร์"
+                          : "Cloud auto-save temporarily paused — your draft is still backed up locally in this browser.")
+                      : autoSaveMode === "firestore"
+                        ? state.lang === "th"
+                          ? "บันทึกอัตโนมัติไปยัง Firestore (เวลาประเทศไทย)"
+                          : "Auto-saved to Firestore (Asia/Bangkok)"
+                        : state.lang === "th"
+                          ? "บันทึกฉบับร่างอัตโนมัติ (เวลาประเทศไทย)"
+                          : "Auto-saved draft (Asia/Bangkok)"
                   }
                 >
                   <span className="autosave-icon-wrap" aria-hidden="true">
@@ -1490,6 +1689,27 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
                               ? "พร้อมบันทึกอัตโนมัติ"
                               : "Auto-save ready"}
                   </span>
+                  {autoSaveStatus === "error" && (
+                    <button
+                      type="button"
+                      className="autosave-retry-btn"
+                      onClick={retryAutoSave}
+                      title={
+                        autoSaveErrorReason ||
+                        (state.lang === "th"
+                          ? "ลองบันทึกอัตโนมัติอีกครั้ง"
+                          : "Retry cloud auto-save")
+                      }
+                      aria-label={
+                        state.lang === "th"
+                          ? "ลองบันทึกอัตโนมัติอีกครั้ง"
+                          : "Retry auto-save"
+                      }
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      <span>{state.lang === "th" ? "ลองใหม่" : "Retry"}</span>
+                    </button>
+                  )}
                 </small>
               )}
             </div>
@@ -1500,7 +1720,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           {view === "pricing" && <div className="pricing-topbar-buttons"><button type="button" className="button primary" onClick={() => createFromPricing(pricingDraftFromValues(pricingValues, state.lang))} aria-label={state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}><ArrowRight/><span className="desktop-label">{state.lang === "th" ? "สร้าง Quotation" : "Create Quotation"}</span><span className="mobile-label">{state.lang === "th" ? "สร้างเอกสาร" : "Create"}</span></button></div>}
           {view === "builder" && <><button className="button ghost" aria-label={t.newDoc} disabled={saving} onClick={startNewDocument}><span className="desktop-label">{t.newDoc}</span><span className="mobile-label">{state.lang === "th" ? "ใหม่" : "New"}</span></button>{state.id && !state.cancelled && !state.historyVersion && <button type="button" className="button duplicate-action" aria-label={duplicateLabel} title={state.lang === "th" ? "ทำสำเนาจากฉบับที่บันทึกไว้" : "Duplicate the saved version"} disabled={duplicateDisabled} onClick={() => void duplicateDocument(state.id!)}><Copy aria-hidden="true"/><span>{duplicateShortLabel}</span></button>}<button className="button" aria-label={t.print} disabled={saving || loading || readingSignature} onClick={() => setPrintOptionsOpen(true)}><Printer/><span className="desktop-label">{t.print}</span><span className="mobile-label">PDF</span></button><button className="button primary" aria-label={saving ? t.saving : t.save} disabled={saving || loading || duplicating || readingSignature || state.cancelled || state.historyVersion} onClick={saveDocument}><Save/><span className="desktop-label">{saving ? t.saving : t.save}</span><span className="mobile-label">{saving ? "…" : state.lang === "th" ? "บันทึก" : "Save"}</span></button></>}
         </div>
-        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');const editor=editorRef.current;if(editor){if(editor.scrollTop>0)editor.scrollTop=0;const topOffset=Number.parseFloat(menuRef.current?.parentElement?.style.getPropertyValue("--workspace-preview-top")||"")||190;const rect=editor.getBoundingClientRect();if(rect.top<topOffset-8&&typeof window!=="undefined"){window.scrollTo({top:Math.max(0,window.scrollY+rect.top-topOffset),behavior:"instant"});}}}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{(['edit','split','preview'] as const).map(mode=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{(state.lang==='th'?{edit:'แก้ไข',split:'แบ่งหน้าจอ',preview:'ตรวจเอกสาร'}:{edit:'Edit',split:'Split view',preview:'Full preview'})[mode]}</button>)}</div></div>}
+        {view === "builder" && <div className="builder-view-controls"><EditorNavigation lang={state.lang} stage={editorStage} onChange={next=>{setEditorStage(next);if(previewMode==='preview')setPreviewMode('split');const editor=editorRef.current;if(editor){if(editor.scrollTop>0)editor.scrollTop=0;const topOffset=Number.parseFloat(menuRef.current?.parentElement?.style.getPropertyValue("--workspace-preview-top")||"")||190;const rect=editor.getBoundingClientRect();if(rect.top<topOffset-8&&typeof window!=="undefined"){window.scrollTo({top:Math.max(0,window.scrollY+rect.top-topOffset),behavior:"instant"});}}}}/><div className="view-modes" role="group" aria-label={state.lang==='th'?'มุมมองพื้นที่ทำงาน':'Workspace view'}>{([['edit',state.lang==='th'?'แก้ไข':'Edit'],['split',state.lang==='th'?'แบ่งหน้าจอ':'Split view'],['preview',state.lang==='th'?'ตรวจเอกสาร':'Full preview']] as const).map(([mode,label])=><button type="button" key={mode} className={previewMode===mode?'active':''} aria-pressed={previewMode===mode} onClick={()=>changePreviewMode(mode)}>{label}</button>)}</div></div>}
       </header>
       {status && <div className="status" role="status"><span>{status}</span><button type="button" aria-label={state.lang === "th" ? "ปิดการแจ้งเตือน" : "Dismiss"} onClick={() => setStatus("")}>×</button></div>}
       {view === "builder" && !status && autoSaveFeedback !== "hidden" && (
@@ -1521,7 +1741,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           </span>
         </div>
       )}
-      {printOptionsOpen && <div className="pdf-options-backdrop" role="presentation" onMouseDown={() => setPrintOptionsOpen(false)}><section className="pdf-options" role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" onMouseDown={(event) => event.stopPropagation()}><div className="pdf-options-head"><div><h2 id="pdf-options-title">{state.lang === "th" ? "เลือกรูปแบบ PDF" : "Choose PDF layout"}</h2><p>{state.lang === "th" ? "เลือกรูปแบบการจัดหน้าเมื่อเนื้อหาเกิน 1 หน้า" : "Choose how content is arranged when it exceeds one page."}</p></div><button type="button" aria-label={state.lang === "th" ? "ปิด" : "Close"} onClick={() => setPrintOptionsOpen(false)}>×</button></div><div className="pdf-option-grid"><button type="button" onClick={() => printDocument("fit")}><span className="pdf-option-icon"><FileText/></span><strong>{state.lang === "th" ? "บีบให้เหลือ 1 หน้า" : "Fit to one page"}</strong><small>{state.lang === "th" ? "ลดขนาดเอกสารอัตโนมัติให้พอดีกระดาษ A4 หน้าเดียว" : "Automatically scales the document to one A4 page."}</small></button><button type="button" onClick={() => printDocument("paginate")}><span className="pdf-option-icon"><Printer/></span><strong>{state.lang === "th" ? "จัดหน้าอัตโนมัติหลายหน้า" : "Arrange across pages"}</strong><small>{state.lang === "th" ? "แสดงเนื้อหาครบทุกหน้า และทำซ้ำหัวกระดาษเมื่อขึ้นหน้าใหม่" : "Keeps all content and repeats the header on every page."}</small></button></div></section></div>}
+      {printOptionsOpen && <div className="pdf-options-backdrop" role="presentation" onMouseDown={() => { if (!pdfGenerating) setPrintOptionsOpen(false); }}><section className="pdf-options" role="dialog" aria-modal="true" aria-labelledby="pdf-options-title" onMouseDown={(event) => event.stopPropagation()}><div className="pdf-options-head"><div><h2 id="pdf-options-title">{state.lang === "th" ? "ดาวน์โหลด PDF / พิมพ์เอกสาร" : "Download PDF / Print"}</h2><p>{state.lang === "th" ? "เลือกรูปแบบการจัดหน้าเพื่อดาวน์โหลดไฟล์ PDF ทันที หรือเลือกพิมพ์ผ่านเบราว์เซอร์ด้านล่าง" : "Choose a page layout to download a PDF immediately, or use browser print below."}</p></div><button type="button" disabled={Boolean(pdfGenerating)} aria-label={state.lang === "th" ? "ปิด" : "Close"} onClick={() => setPrintOptionsOpen(false)}>×</button></div><div className="pdf-option-grid"><button type="button" disabled={Boolean(pdfGenerating)} onClick={() => void downloadDocumentPdf("fit")}><span className="pdf-option-icon"><Download/></span><strong>{pdfGenerating === "fit" ? (state.lang === "th" ? "กำลังสร้าง PDF (1 หน้า)…" : "Generating 1-page PDF…") : (state.lang === "th" ? "ดาวน์โหลด PDF (1 หน้า)" : "Download PDF (Fit 1 page)")}</strong><small>{state.lang === "th" ? "ลดขนาดเอกสารอัตโนมัติให้พอดีกระดาษ A4 หน้าเดียว" : "Automatically scales the document to one A4 page."}</small></button><button type="button" disabled={Boolean(pdfGenerating)} onClick={() => void downloadDocumentPdf("paginate")}><span className="pdf-option-icon"><FileText/></span><strong>{pdfGenerating === "paginate" ? (state.lang === "th" ? "กำลังสร้าง PDF (หลายหน้า)…" : "Generating multi-page PDF…") : (state.lang === "th" ? "ดาวน์โหลด PDF (หลายหน้าอัตโนมัติ)" : "Download PDF (Multi-page)")}</strong><small>{state.lang === "th" ? "แสดงเนื้อหาครบทุกหน้า และทำซ้ำหัวกระดาษเมื่อขึ้นหน้าใหม่" : "Keeps all content and repeats the header on every page."}</small></button></div><div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6EAF2] pt-3 text-xs text-[#5F6784]"><span>{state.lang === "th" ? "หรือสั่งพิมพ์ผ่านเบราว์เซอร์โดยตรง:" : "Or open browser print dialog:"}</span><div className="flex flex-wrap gap-2"><button type="button" className="button" disabled={Boolean(pdfGenerating)} onClick={() => void printDocument("fit")}><Printer/><span>{state.lang === "th" ? "พิมพ์ 1 หน้า" : "Print 1 page"}</span></button><button type="button" className="button" disabled={Boolean(pdfGenerating)} onClick={() => void printDocument("paginate")}><Printer/><span>{state.lang === "th" ? "พิมพ์หลายหน้า" : "Print multi-page"}</span></button></div></div></section></div>}
 
       <div className="workspace-persistent-view" hidden={view!=="withholding"}>{withholdingVisited&&<WithholdingPanel lang={state.lang} company={companySettings} onDirty={setWithholdingDirty}/>}</div>
       <div className="workspace-persistent-view" hidden={view!=="settings"}>{settingsVisited&&<SettingsPanel lang={state.lang} email={user.email} role={role} isSuperAdmin={effectiveSuperAdmin} profile={issuerProfile} defaults={documentDefaults} company={companySettings} ready={settingsReady} error={profileError||settingsError} onRetry={()=>{setProfileError('');setSettingsError('');setSettingsReady(false);setSettingsRetry(n=>n+1);}} onProfile={useProfile} onDefaults={useDefaults} onCompany={useCompany} onDirty={setSettingsDirty}/>}</div>
@@ -1539,7 +1759,7 @@ function WorkspaceApp({ user, role, isSuperAdmin, signOutPath, initialState, ini
           {state.historyVersion&&<p className="document-workflow-note" role="status">HISTORICAL VERSION / ฉบับย้อนหลัง · Revision {state.revision}</p>}{state.id && <details className="revision-tools"><summary>{state.lang==='th'?'ประวัติและข้อมูลภายใน':'History & internal information'}</summary><small>ID: {state.id}</small><button className="button" onClick={loadRevisionHistory}>{state.lang === "th" ? "ประวัติ Revision" : "Revision history"}</button>{revisionRows.length > 0 && <select aria-label="Document revision" value={state.historyVersion ? state.revision : "current"} onChange={e => selectRevision(e.target.value)}><option value="current">{state.lang === "th" ? "ฉบับล่าสุด" : "Current version"}</option>{revisionRows.map(r => <option key={r.revision} value={r.revision}>Revision {r.revision} · {r.createdAt.slice(0,10)}</option>)}</select>}</details>}
           <RichEditingDisabled.Provider value={Boolean(saving || importingInvoice || state.cancelled || state.historyVersion)}><fieldset disabled={saving || importingInvoice || state.cancelled || state.historyVersion} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <div className="form-section editor-stage-details">
-            <div className="type-switch"><button className={state.documentType === "QUOTATION" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("QUOTATION")}>Quotation</button><button className={state.documentType === "INVOICE" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("INVOICE")}>Invoice</button><button className={state.documentType === "RECEIPT" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("RECEIPT")}>Receipt</button></div>
+            <div className="type-switch"><button type="button" className={state.documentType === "QUOTATION" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("QUOTATION")}>Quotation</button><button type="button" className={state.documentType === "INVOICE" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("INVOICE")}>Invoice</button><button type="button" className={state.documentType === "RECEIPT" ? "active" : ""} disabled={saving || loading} onClick={() => changeType("RECEIPT")}>Receipt</button></div>
             <div className="form-grid document-basics">
               <Field label={state.lang === "th" ? "เลขที่เอกสาร *" : "Document No. *"}>{legacyNumber ? <input value={state.documentNo} readOnly title={state.lang === "th" ? "เลขที่เอกสารเดิมจะคงไว้เมื่อแก้ไขเอกสารนี้" : "Legacy document number remains unchanged"}/> : <span className="document-number-control"><span aria-hidden="true" className="document-number-prefix">{documentPrefix(state.documentType)}-{documentYearMonth(state.issueDate) || "YYMM"}-</span><input aria-label={state.lang === "th" ? "ตัวเลขท้ายเลขเอกสาร" : "Numeric document suffix"} inputMode="numeric" value={documentNumberSuffix(state.documentNo, state.documentType, state.issueDate)} maxLength={80 - documentPrefix(state.documentType).length - 6} required autoComplete="off" onChange={(e) => patch({ documentNo: composeDocumentNumber(state.documentType, state.issueDate, e.target.value.replace(/\D/g, "")) })} placeholder="001"/></span>}</Field>
               <Field label={state.lang === "th" ? "สถานะเอกสาร" : "Document Status"}><select value={state.documentStatus} onChange={(e) => patch({ documentStatus: e.target.value as DocumentStatus })}><option value="DRAFT">Draft</option>{state.documentType !== "RECEIPT" && <option value="ISSUED">Issued</option>}{(state.documentType === "RECEIPT" || state.id && state.documentStatus === "PAID") && <option value="PAID" disabled={state.documentType!=="RECEIPT"}>Paid{state.documentType!=="RECEIPT"?" (legacy)":""}</option>}</select></Field>

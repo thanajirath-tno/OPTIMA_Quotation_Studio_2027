@@ -91,7 +91,7 @@ async function retryWithFreshToken(
   const freshToken = fresh["X-Firebase-Id-Token"];
   const prevKey = findHeaderKey(baseHeaders, "x-firebase-id-token");
   const prevToken = prevKey ? baseHeaders[prevKey] : "";
-  if (!freshToken || freshToken === prevToken) return firstResponse;
+  if (!freshToken || (prevToken && freshToken === prevToken)) return firstResponse;
   const retryHeaders: Record<string, string> = { ...baseHeaders };
   if (prevKey && prevKey !== "X-Firebase-Id-Token") {
     delete retryHeaders[prevKey];
@@ -106,6 +106,7 @@ export async function fetchWithAuth(
 ): Promise<Response> {
   const headers = await mergeAuthHeaders(init?.headers);
   const buildInit = (nextHeaders: Record<string, string>): RequestInit => ({
+    credentials: "same-origin",
     ...init,
     ...(Object.keys(nextHeaders).length ? { headers: nextHeaders } : {}),
   });
@@ -127,8 +128,8 @@ export async function readApiJson<T>(
         const merged = await mergeAuthHeaders(headers);
         const buildInit = (nextHeaders: Record<string, string>): RequestInit =>
           Object.keys(nextHeaders).length
-            ? { signal: controller.signal, headers: nextHeaders }
-            : { signal: controller.signal };
+            ? { credentials: "same-origin", signal: controller.signal, headers: nextHeaders }
+            : { credentials: "same-origin", signal: controller.signal };
         const first = await fetch(url, buildInit(merged));
         const response = await retryWithFreshToken(url, merged, buildInit, first);
         const data = await parseApiBody<T>(response);
@@ -169,6 +170,7 @@ export async function postApiJson<T>(
         const body = JSON.stringify(payload);
         const buildInit = (nextHeaders: Record<string, string>): RequestInit => ({
           method: "POST",
+          credentials: "same-origin",
           headers: nextHeaders,
           body,
           signal: controller.signal,

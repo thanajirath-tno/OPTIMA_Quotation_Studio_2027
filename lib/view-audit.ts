@@ -3,6 +3,7 @@ import {getDb,storageHandler} from '../db';
 import {auditLogs,type AuditRow} from '../db/schema';
 import {eq} from '../db/query';
 import {validateBackupRows} from './backup-validation';
+import {getActiveFirestoreToken,runWithFirestoreToken} from './firestore-context';
 export const VIEW_AUDIT_PREFIX='pending-view-audit/';
 const validKey=(value:string)=>/^pending-view-audit\/[0-9a-f-]{36}\.json$/.test(value);
 const commitEvents=storageHandler(async(_request:Request,events:AuditRow[])=>{
@@ -11,7 +12,8 @@ const commitEvents=storageHandler(async(_request:Request,events:AuditRow[])=>{
 });
 async function persist(events:AuditRow[],keys:string[]){const response=await commitEvents(new Request('https://internal/view-audit',{method:'POST'}),events);if(!response.ok)throw Error('View audit write deferred: '+response.status);await env.BUCKET.delete(keys);}
 export function recordViewInBackground(event:AuditRow){
- waitUntil((async()=>{const key=VIEW_AUDIT_PREFIX+event.id+'.json';await env.BUCKET.put(key,JSON.stringify(event),{httpMetadata:{contentType:'application/json'}});await persist([event],[key]);})().catch(error=>console.error('OPTIMA_VIEW_AUDIT_QUEUED',event.id,error)));
+ const token=getActiveFirestoreToken();
+ waitUntil(runWithFirestoreToken(token,async()=>{const key=VIEW_AUDIT_PREFIX+event.id+'.json';await env.BUCKET.put(key,JSON.stringify(event),{httpMetadata:{contentType:'application/json'}});await persist([event],[key]);}).catch(error=>console.error('OPTIMA_VIEW_AUDIT_QUEUED',event.id,error)));
 }
 export async function pendingViewAudits(){const entries=await env.BUCKET.list({prefix:VIEW_AUDIT_PREFIX,limit:1000});return {count:entries.objects.length,more:entries.truncated};}
 export async function retryViewAudits(){

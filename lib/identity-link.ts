@@ -155,8 +155,13 @@ export async function resolveAndLinkUserIdentity(input: {
       : "USER";
   const now = new Date().toISOString();
 
-  // If already linked to a different provider UID, flag for Admin review and refuse silent merge.
-  if (existing?.authProviderUid && existing.authProviderUid !== input.authUid) {
+  // If already linked to a different provider UID, refuse silent merge for regular accounts.
+  // For the Bootstrap Super Admin, allow re-linking to the verified Firebase Auth UID so the sole
+  // Super Admin can never be permanently locked out if their Auth account was recreated.
+  const needsSuperAdminRelink = Boolean(
+    isBootstrap && existing?.authProviderUid && existing.authProviderUid !== input.authUid,
+  );
+  if (existing?.authProviderUid && existing.authProviderUid !== input.authUid && !isBootstrap) {
     await persistIdentityConflict({
       email,
       role,
@@ -173,9 +178,9 @@ export async function resolveAndLinkUserIdentity(input: {
     return { ok: false, reason: "IDENTITY_CONFLICT" };
   }
 
-  // First-time linking: preserve existing legacy user ID from documents/audit_logs if unambiguous.
+  // First-time linking (or Super Admin re-link): preserve existing legacy user ID if unambiguous.
   let resolvedUserId = existing?.legacyUserId;
-  if (!existing?.authProviderUid) {
+  if (!existing?.authProviderUid || needsSuperAdminRelink) {
     if (!resolvedUserId) {
       const legacyIds = new Set<string>();
       const [docs, logs] = await Promise.all([
@@ -196,7 +201,7 @@ export async function resolveAndLinkUserIdentity(input: {
         }
       }
 
-      if (legacyIds.size > 1) {
+      if (legacyIds.size > 1 && !isBootstrap) {
         await persistIdentityConflict({
           email,
           role,

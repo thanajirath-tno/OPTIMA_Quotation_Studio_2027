@@ -4,14 +4,21 @@ import { appUsers } from "../../../../db/schema";
 import { eq } from "../../../../db/query";
 import {
   getAuthProvider,
-  getAuthProviderConfig,
   isAllowedCorporateEmail,
   isPasswordAuthConfigured,
   isValidEmailFormat,
   normalizeEmailAddress,
 } from "../../../../lib/auth-provider";
-import { isValidSameOriginRequest } from "../../../../lib/auth-session";
+import {
+  isValidSameOriginRequest,
+  resolvePublicAppOrigin,
+} from "../../../../lib/auth-session";
 import { bootstrapAdminEmail } from "../../../../lib/authorization";
+import {
+  getActiveFirestoreToken,
+  isFirestoreRecordStoreEnabled,
+} from "../../../../lib/firestore-context";
+import { isFirestoreUsersConfigured } from "../../../../lib/firestore-users";
 import { clientIpFromRequest, consumeRateLimit } from "../../../../lib/rate-limit";
 import { readJsonObject, requestInputResponse } from "../../../../lib/request-input";
 
@@ -25,27 +32,14 @@ const GENERIC_RESET_RESPONSE = {
 };
 
 function buildResetContinueUrl(request: Request): string | undefined {
-  const configuredOrigin = getAuthProviderConfig().publicOrigin;
-  if (configuredOrigin) return `${configuredOrigin}/reset-password`;
-  try {
-    const url = new URL(request.url);
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
-    const proto = forwardedProto || url.protocol.replace(/:$/, "");
-    if (host && (proto === "https" || proto === "http")) {
-      return `${proto}://${host}/reset-password`;
-    }
-  } catch {
-    // Ignore malformed URL
-  }
-  return undefined;
+  const origin = resolvePublicAppOrigin(request);
+  return origin ? `${origin}/?passwordReset=1` : undefined;
 }
 
 async function handlePOST(request: Request) {
   if (!isValidSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Invalid request origin" },
+      { code: "ORIGIN_MISMATCH", error: "Invalid request origin" },
       { status: 403, headers: NO_STORE },
     );
   }
@@ -102,13 +96,22 @@ async function handlePOST(request: Request) {
 
   const bootstrapAdmin = bootstrapAdminEmail();
   const isBootstrap = Boolean(bootstrapAdmin && email === bootstrapAdmin);
+
+  // When Cloud Firestore is the active record store, unauthenticated requests have no
+  // Firebase bearer token and must not query protected Firestore collections. Dispatch the
+  // non-enumerating corporate reset directly via Firebase Auth instead.
+  if (isFirestoreRecordStoreEnabled() && !getActiveFirestoreToken()) {
+    await getAuthProvider().sendPasswordResetLink(email, buildResetContinueUrl(request));
+    return NextResponse.json(GENERIC_RESET_RESPONSE, { status: 200, headers: NO_STORE });
+  }
+
   const [entry] = await getDb()
     .select()
     .from(appUsers)
     .where(eq(appUsers.email, email))
     .limit(1);
 
-  if (isBootstrap || entry?.active) {
+  if (isBootstrap || entry?.active || (!entry && isFirestoreUsersConfigured())) {
     await getAuthProvider().sendPasswordResetLink(email, buildResetContinueUrl(request));
   }
 

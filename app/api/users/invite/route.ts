@@ -4,12 +4,12 @@ import { appUsers, auditLogs } from "../../../../db/schema";
 import { eq } from "../../../../db/query";
 import {
   getAuthProvider,
-  getAuthProviderConfig,
   isAllowedCorporateEmail,
   isPasswordAuthConfigured,
   isUsingTestAuthProvider,
   normalizeEmailAddress,
 } from "../../../../lib/auth-provider";
+import { resolvePublicAppOrigin } from "../../../../lib/auth-session";
 import { bootstrapAdminEmail, requireApiSuperAdmin } from "../../../../lib/authorization";
 import {
   extractFirebaseIdTokenFromRequest,
@@ -26,21 +26,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store" };
 
 function buildPublicOrigin(request: Request): string {
-  const configuredOrigin = getAuthProviderConfig().publicOrigin;
-  if (configuredOrigin) return configuredOrigin;
-  try {
-    const url = new URL(request.url);
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const host = forwardedHost || request.headers.get("host")?.trim() || url.host;
-    const proto = forwardedProto || url.protocol.replace(/:$/, "");
-    if (host && (proto === "https" || proto === "http")) {
-      return `${proto}://${host}`;
-    }
-  } catch {
-    // Ignore malformed URL
-  }
-  return "https://optima-training.com";
+  return resolvePublicAppOrigin(request) ?? "https://optima-training.com";
 }
 
 async function handlePOST(request: Request) {

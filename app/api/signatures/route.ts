@@ -3,6 +3,7 @@ import { requireApiUser } from "../../../lib/authorization";
 import { validSignatureImage } from "../../../lib/signature-image";
 import { env } from "../../../port/runtime";
 import { readJsonObject, requestInputResponse } from "../../../lib/request-input";
+import { isPropagatedFirestoreError } from "../../../lib/firestore-records";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ async function handlePOST(request: Request) {
     await env.BUCKET.put(`signatures/${key}`, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: user.userId } });
     return Response.json({ key });
   } catch (error) {
+    if (isPropagatedFirestoreError(error)) throw error;
     const inputError = requestInputResponse(error);
     if (inputError) return inputError;
     if (error instanceof DOMException && error.name === "InvalidCharacterError") return Response.json({error:"Invalid image encoding"},{status:400});

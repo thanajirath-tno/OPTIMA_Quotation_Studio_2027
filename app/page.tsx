@@ -5,6 +5,10 @@ import StudioLogin from "./studio-login";
 import { accessRole, isSuperAdminEmail } from "../lib/authorization";
 import { isPasswordAuthConfigured } from "../lib/auth-provider";
 import { getSessionFirebaseIdToken } from "../lib/auth-session";
+import {
+  isFirestoreRecordStoreEnabled,
+  runWithFirestoreToken,
+} from "../lib/firestore-context";
 import { storageReady } from "../db";
 import { withStartupDeadline } from "../lib/startup";
 
@@ -20,10 +24,21 @@ export async function generateMetadata() {
   };
 }
 
-export default async function Home() {
+export default async function Home(props: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const auth = await getSessionAuthResult();
   if (auth.status === "unauthenticated") {
-    return <StudioLogin providerConfigured={isPasswordAuthConfigured()} />;
+    const resolvedParams = props?.searchParams ? await props.searchParams : undefined;
+    const rawReset = resolvedParams?.passwordReset;
+    const passwordResetDone =
+      rawReset === "1" || (Array.isArray(rawReset) && rawReset[0] === "1");
+    return (
+      <StudioLogin
+        providerConfigured={isPasswordAuthConfigured()}
+        passwordResetDone={passwordResetDone}
+      />
+    );
   }
 
   if (auth.status === "revoked_by_admin") {
@@ -39,14 +54,25 @@ export default async function Home() {
   }
 
   const user = auth.user;
+  const firebaseIdToken = await getSessionFirebaseIdToken(auth.session);
+  if (isFirestoreRecordStoreEnabled() && !firebaseIdToken) {
+    return (
+      <StudioLogin
+        providerConfigured={isPasswordAuthConfigured()}
+        sessionExpired
+      />
+    );
+  }
+
   let ready = false;
   let role: "ADMIN" | "USER" | null = null;
   try {
     // Check the verified manifest only at startup. Full collection checks belong
     // to storage-status and each record read, not to the first visible page.
-    const firebaseIdToken = await getSessionFirebaseIdToken(auth.session);
     [ready, role] = await withStartupDeadline(
-      Promise.all([storageReady(), accessRole(user, firebaseIdToken)]),
+      runWithFirestoreToken(firebaseIdToken, () =>
+        Promise.all([storageReady(), accessRole(user, firebaseIdToken)]),
+      ),
     );
   } catch (error) {
     console.error("OPTIMA_STARTUP_UNAVAILABLE", error);

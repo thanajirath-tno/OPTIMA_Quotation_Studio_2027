@@ -68,6 +68,10 @@ export function consumeRateLimit(
   };
 }
 
+export function resetRateLimit(key: string) {
+  buckets.delete(key);
+}
+
 export function clearRateLimitsForTests() {
   buckets.clear();
 }

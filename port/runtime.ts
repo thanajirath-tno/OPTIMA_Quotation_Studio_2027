@@ -2,6 +2,21 @@ import { mkdir, readFile, rename, rmdir, unlink, readdir, writeFile } from "node
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
+import { isFirestoreRecordStoreEnabled } from "../lib/firestore-context";
+import {
+  decodeAuditRow,
+  deleteFirestoreViewAudits,
+  fsGetDoc,
+  listFirestoreViewAudits,
+  loadFirestoreSignature,
+  saveFirestoreSignature,
+  saveFirestoreViewAudit,
+} from "../lib/firestore-records";
+import type { AuditRow } from "../db/schema";
+
+const SIGNATURE_KEY_RE = /^signatures\/([0-9a-f-]{36})$/;
+const VIEW_AUDIT_PREFIX = "pending-view-audit/";
+const VIEW_AUDIT_KEY_RE = /^pending-view-audit\/([0-9a-f-]{36})\.json$/;
 
 type Meta = { contentType?: string };
 type Options = {
@@ -277,6 +292,31 @@ async function listLocal(prefix: string, limit: number, cursor: string) {
 
 const BUCKET = {
   async get(key: string) {
+    if (isFirestoreRecordStoreEnabled()) {
+      const sigMatch = SIGNATURE_KEY_RE.exec(key);
+      if (sigMatch) {
+        const sig = await loadFirestoreSignature(sigMatch[1]);
+        return sig
+          ? expose({
+              data: sig.data,
+              etag: sig.etag,
+              metadata: { contentType: sig.contentType },
+            })
+          : null;
+      }
+      const auditMatch = VIEW_AUDIT_KEY_RE.exec(key);
+      if (auditMatch) {
+        const doc = await fsGetDoc(`studio_view_audits/${auditMatch[1]}`);
+        const row = doc ? decodeAuditRow(doc) : null;
+        return row
+          ? expose({
+              data: Buffer.from(JSON.stringify(row), "utf8"),
+              etag: doc?.updateTime || randomUUID(),
+              metadata: { contentType: "application/json" },
+            })
+          : null;
+      }
+    }
     if (local()) {
       const obj = key === STORE_KEY ? await ensureLocalManifest() : await readLocal(key);
       return obj ? expose(obj) : null;
@@ -291,12 +331,48 @@ const BUCKET = {
         : value instanceof ArrayBuffer
           ? Buffer.from(value)
           : Buffer.from(value);
+    if (isFirestoreRecordStoreEnabled()) {
+      const sigMatch = SIGNATURE_KEY_RE.exec(key);
+      if (sigMatch) {
+        await saveFirestoreSignature(
+          sigMatch[1],
+          body,
+          options?.httpMetadata?.contentType ?? "image/png",
+          options?.customMetadata?.uploadedBy ?? "",
+        );
+        return { etag: randomUUID() };
+      }
+      const auditMatch = VIEW_AUDIT_KEY_RE.exec(key);
+      if (auditMatch) {
+        const parsed = JSON.parse(body.toString("utf8")) as AuditRow;
+        await saveFirestoreViewAudit(parsed);
+        return { etag: randomUUID() };
+      }
+    }
     return local()
       ? writeLocal(key, body, options?.httpMetadata ?? {}, precondition(options))
       : writeGcs(key, body, options);
   },
   async delete(keys: string | string[]) {
-    for (const key of typeof keys === "string" ? [keys] : keys) {
+    const list = typeof keys === "string" ? [keys] : keys;
+    const remaining: string[] = [];
+    if (isFirestoreRecordStoreEnabled()) {
+      const auditIds: string[] = [];
+      for (const key of list) {
+        const auditMatch = VIEW_AUDIT_KEY_RE.exec(key);
+        if (auditMatch) {
+          auditIds.push(auditMatch[1]);
+        } else {
+          remaining.push(key);
+        }
+      }
+      if (auditIds.length) {
+        await deleteFirestoreViewAudits(auditIds);
+      }
+    } else {
+      remaining.push(...list);
+    }
+    for (const key of remaining) {
       if (local()) {
         await unlink(localPath(key)).catch((e) => {
           if (!missing(e)) throw e;
@@ -308,6 +384,14 @@ const BUCKET = {
     }
   },
   async list({ prefix = "", limit = 1000, cursor = "" } = {}) {
+    if (isFirestoreRecordStoreEnabled() && prefix === VIEW_AUDIT_PREFIX) {
+      const result = await listFirestoreViewAudits(limit);
+      return {
+        objects: result.events.map((event) => ({ key: `${VIEW_AUDIT_PREFIX}${event.id}.json` })),
+        truncated: result.truncated,
+        cursor: undefined,
+      };
+    }
     if (local()) return listLocal(prefix, limit, cursor);
     const q = new URLSearchParams({
       prefix,

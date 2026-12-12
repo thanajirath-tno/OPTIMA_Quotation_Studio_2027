@@ -69,17 +69,18 @@ const bundlePath = resolve(".sites-runtime/tests/local-auth-routes.mjs");
 await writeFile(bundlePath, bundled.outputFiles[0].text);
 const { getChatGPTUser, getSessionAuthResult, signInGET, signOutGET } = await import(bundlePath);
 
-test("Login UI: renders Email/Password form with unconfigured notice, forgot-password button, and zero self-signup/ChatGPT/Google/OTP", () => {
+test("Login UI: renders Google/Gmail-only sign-in with unconfigured notice and zero email/password or self-signup controls", () => {
   const html = renderToStaticMarkup(
     createElement(StudioLogin, { providerConfigured: false }),
   );
-  assert.match(html, /type="email"/);
-  assert.match(html, /type="password"/);
-  assert.match(html, /เข้าสู่ระบบ/);
-  assert.match(html, /ลืมรหัสผ่าน/);
+  assert.doesNotMatch(html, /type="email"/);
+  assert.doesNotMatch(html, /type="password"/);
+  assert.doesNotMatch(html, /ลืมรหัสผ่าน/);
+  assert.match(html, /เข้าสู่ระบบด้วย Google/);
+  assert.match(html, /@optima-training\.com/);
   assert.match(html, /ยังไม่ได้ตั้งค่า/);
   assert.match(html, /disabled=""/);
-  assert.doesNotMatch(html, /ChatGPT|Google Sign-In|Local Admin|สมัครสมาชิกเอง\s*<\/button>|OTP/);
+  assert.doesNotMatch(html, /ChatGPT|Local Admin|สมัครสมาชิกเอง\s*<\/button>|OTP/);
 });
 
 test("No Preview dev bypass: unauthenticated visitors receive null user and legacy signin route never issues local bypass cookies", async () => {
